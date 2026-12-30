@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+# check.py - what can be checked without a device: the shapes jinsb's loader accepts, the sprites, the
+# script's syntax (node, when it is there), and a dry run of the script against stand-ins for the bridge.
+import json, os, re, subprocess, sys, shutil, base64
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+bad = 0
+def check(ok, what):
+    global bad
+    print(("  ok   " if ok else "  FAIL ") + what)
+    if not ok: bad += 1
+
+# the prelude of jinsb's Script.m (kPrelude), as it gives the script its functions
+PRELUDE = r"""
+function __wrap(h) {
+  return new Proxy({ __h: h }, { get(t, k) {
+    if (k === '__h') return h;
+    if (k === 'call') return (s, ...a) => __send(h, s, a);
+    if (k === 'toString' || k === Symbol.toPrimitive) return () => String(__send(h, 'description', []));
+    if (typeof k !== 'string' || k === 'then' || k === 'toJSON') return undefined;
+    return (...a) => __send(h, k, a);
+  } });
+}
+function cls(name) { return __cls(name); }
+function hook(c, sel, fn) { return __hook(String(c), String(sel), fn); }
+function views(name) { return __views(String(name)); }
+function after(seconds, fn) { __after(seconds, fn, false); }
+function every(seconds, fn) { return __after(seconds, fn, true); }
+function pref(key) { return __pref(String(key)); }
+function onPrefs(fn) { __onPrefs(fn); }
+function onSwitch(fn) { __onSwitch(fn); }
+function whenGone(obj, sel, arg) { __gone(obj, String(sel), arg || 0); }
+function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? String(x) : JSON.stringify(x))).join(' ')); }
+"""
+# a stand-in for SpringBoard: an object whose every message works and returns another stand-in
+STANDIN = r"""
+const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
+function host(cls) {
+  const fn = function () { return host("r"); };
+  return new Proxy(fn, {
+    get(t, k) {
+      if (k === "class") return () => cls;
+      if (k === "bounds" || k === "frame") return () => [0, 0, 393, 852];
+      if (k === "window") return () => host("w");
+      if (k === "subviews") return () => [];
+      if (k === "respondsToSelector_") return () => true;
+      if (k === "text") return () => "";
+      if (k === "alpha") return () => 1;
+      if (k === "call") return (s, a) => (s === "text" ? "" : s === "stringFromDate:" ? "1230" : host("r"));
+      if (typeof k !== "string") return undefined;
+      return (...a) => host("r");
+    },
+    apply() { return host("r"); },
+  });
+}
+const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale"];
+function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
+function __send(t, s, a) { return host(s); }
+function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
+function __views(n) { return []; }
+function __after(t, f, rep) { TIMERS.push([t, f, rep]); return () => {}; }
+function __pref(k) { return Object.prototype.hasOwnProperty.call(PREFS, k) ? PREFS[k] : undefined; }
+function __onPrefs(f) {}
+function __onSwitch(f) {}
+function __gone(o, s, a) {}
+function __log(s) { LINES.push(String(s)); }
+"""
+
+def dry_run(node, script, prefs):
+    code = PRELUDE + STANDIN.replace("__PREFS__", json.dumps(prefs)) + "\n" + script + r"""
+;
+if (HOOKS.length < 3) throw new Error("no hooks were registered");
+for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
+for (const [t, f] of TIMERS) f();
+process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, lines: LINES}) + "\n");
+"""
+    tmp = os.path.join(ROOT, "src", ".dryrun.js")
+    open(tmp, "w", encoding="utf-8").write(code)
+    r = subprocess.run([node, tmp], capture_output=True, text=True)
+    try: os.remove(tmp)
+    except OSError: pass
+    return r
+
+def main():
+    # the script to check: src/tweak.js if it is built (the sprites in it), else the template
+    built = os.path.join(HERE, "tweak.js")
+    templ = os.path.join(HERE, "tweak.template.js")
+    script = open(built if os.path.exists(built) else templ, encoding="utf-8").read()
+    is_template = "@@PAYLOAD@@" in script
+
+    # ---- the source this folder would publish
+    pkg = json.load(open(os.path.join(HERE, "package.json"), encoding="utf-8"))
+    for k in ("id", "name", "version"):
+        check(isinstance(pkg.get(k), str) and bool(pkg[k]), "package." + k + " is text")
+    check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", pkg["id"]) is not None, "package.id is a valid identifier")
+    KINDS = {"switch", "slider", "text", "choice", "note"}
+    for r in pkg.get("prefs", []):
+        check(r.get("kind") in KINDS, "pref kind %s" % r.get("kind"))
+        if r["kind"] != "note": check(bool(r.get("key")), "pref %s has a key" % r.get("key"))
+        if r["kind"] == "slider":
+            check(isinstance(r.get("min"), (int, float)) and isinstance(r.get("max"), (int, float)) and r["max"] > r["min"], "slider %s: min < max" % r["key"])
+            check(isinstance(r.get("default"), (int, float)) and r["min"] <= r["default"] <= r["max"], "slider %s: default inside the range" % r["key"])
+            check(isinstance(r.get("step"), (int, float)) and r["step"] > 0, "slider %s: step" % r["key"])
+        if r["kind"] == "text":
+            check(isinstance(r.get("default"), str), "text %s: default is text" % r["key"])
+        if r["kind"] == "choice":
+            check(isinstance(r.get("options"), list) and len(r["options"]) >= 2, "choice %s: options" % r["key"])
+            check(r.get("default") in r.get("options", []), "choice %s: default is one of the options" % r["key"])
+
+    # ---- the sprites, when they are in
+    m = re.search(r'const SPRITE_DATA = (\{.*?\});', script, re.S)
+    if is_template:
+        print("  note  src/tweak.js is not built here (no sprites yet): the sprites are checked by the build workflow")
+    else:
+        check(m is not None, "SPRITE_DATA is a constant of its own")
+        sp = json.loads(m.group(1))
+        gifs, stills = sp.get("gifs", {}), sp.get("static", {})
+        check(isinstance(gifs, dict) and isinstance(stills, dict), "sprites: gifs and static are objects")
+        names = [str(i) for i in range(10)] + ["colon", "dot"]
+        check(all(k in gifs for k in names), "sprites: 0-9, colon, dot")
+        for k in names:
+            for label, uri in (("gifs", gifs.get(k, "")), ("static", stills.get(k, ""))):
+                raw = b""
+                ok = isinstance(uri, str) and uri.startswith("data:image/gif;base64,")
+                if ok:
+                    try: raw = base64.b64decode(uri.split(",", 1)[1], validate=True)
+                    except Exception: ok = False
+                # a GIF starts with "GIF87a"/"GIF89a" and ends with the trailer byte 0x3b
+                ok = ok and raw[:6] in (b"GIF87a", b"GIF89a") and raw[-1:] == b"\x3b"
+                check(ok, "sprite %s %s: a GIF of %d bytes" % (k, label, len(raw)))
+
+    # the script as the app gets it; for the template, the marker is made harmless
+    runnable = script.replace("@@PAYLOAD@@", '{gifs:{},static:{}}') if is_template else script
+
+    # ---- the published folder (when it has been built): the three names carry the same packages
+    pages = os.path.join(ROOT, "build", "pages")
+    if os.path.isdir(pages):
+        docs = {}
+        for name in ("stable.json", "beta.json", "repo.json"):
+            path = os.path.join(pages, name)
+            check(os.path.exists(path), "build/pages/" + name + " is there")
+            if os.path.exists(path): docs[name] = json.load(open(path, encoding="utf-8"))
+        if "stable.json" in docs:
+            check(isinstance(docs["stable.json"].get("packages"), list) and docs["stable.json"]["packages"], "stable.json: packages")
+            for other in ("beta.json", "repo.json"):
+                if other in docs:
+                    check(docs[other].get("packages") == docs["stable.json"]["packages"], "%s carries the same packages as stable.json" % other)
+        check(os.path.exists(os.path.join(pages, "index.html")), "build/pages/index.html is there")
+    else:
+        print("  note  build/pages is not built here: the Pages folder is checked by the build workflow")
+
+    node = shutil.which("node")
+    if node:
+        tmp = os.path.join(HERE, ".syntax.js")
+        open(tmp, "w", encoding="utf-8").write(runnable)
+        r = subprocess.run([node, "--check", tmp], capture_output=True, text=True)
+        check(r.returncode == 0, "node --check: " + (r.stderr.strip().splitlines()[-1] if r.returncode else "syntax is fine"))
+        try: os.remove(tmp)
+        except OSError: pass
+        base = {"style": "Animated", "scale": 1.0, "yOffset": 0, "timeFormat": "24-Hour"}
+        r = dry_run(node, runnable, base)
+        if r.returncode != 0:
+            check(False, "dry run: " + (r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "failed"))
+        else:
+            res = json.loads(r.stdout.strip().splitlines()[-1])
+            check(len(res["hooks"]) >= 3, "dry run: %d hooks installed (%s)" % (len(res["hooks"]), "; ".join(res["hooks"])))
+            check(any("AniTime started" in l for l in res["lines"]), "dry run: the start line was logged")
+            other = [l for l in res["lines"] if "AniTime started" not in l]
+            check(len(other) == 0, "dry run: nothing was logged from inside the hooks" + (" (" + " | ".join(other) + ")" if other else ""))
+        for style in ("Static", "Animated"):
+            prefs2 = dict(base); prefs2.update({"style": style, "scale": 1.3, "yOffset": -20, "timeFormat": "12-Hour"})
+            r = dry_run(node, runnable, prefs2)
+            check(r.returncode == 0, "dry run, style=%s scale=1.3 yOffset=-20 12h: %s" % (style, "quiet" if r.returncode == 0 else (r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "failed")))
+    else:
+        print("  note  node is not installed: the script's syntax was not checked here")
+    print("check: " + ("FAILED (%d)" % bad if bad else "all fine"))
+    sys.exit(1 if bad else 0)
+
+if __name__ == "__main__": main()

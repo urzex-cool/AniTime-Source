@@ -1,0 +1,16 @@
+name: checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: node (for the script's syntax and a dry run)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: check
+        run: python3 src/check.py

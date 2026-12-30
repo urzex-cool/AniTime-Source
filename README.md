@@ -1,0 +1,100 @@
+# AniTime for jinsb (iOS 27.0 – 27.2.x)
+
+The animated anime-girl clock of **AniTime 1.0.3** (Havoc, `xyz.cypwn.anitime`) on the lock screen, ported
+to [jinsb](https://github.com/34306/jinsb) — the iOS 27 tweak app — as a **script tweak from a source**.
+
+jinsb loads a tweak in two ways: compiled into the app (Theos sources, needs a Mac) or as a script from a
+source (`repo.json` or any `.json` file). This repository is the second: `repo.json` **is** the source —
+one file, no compilation, no `.deb`. The build publishes it to GitHub Pages under the name
+**`stable.json`**, which is the address to add in jinsb.
+
+## Install
+
+1. Install jinsb (iOS 27.0 – 27.2.1, arm64e; not from LiveContainer) and open it.
+2. **Sources** tab → `+` → paste the address of the source:
+
+   ```
+   https://<owner>.github.io/<repo>/stable.json
+   ```
+
+   (the workflow publishes it to GitHub Pages; `beta.json` and `repo.json` in the same folder are the same
+   source under other names, and any `.json` address works in jinsb — it fetches that file as it is).
+
+   On a repository whose Pages are not turned on, the same file works from the raw address:
+   `https://raw.githubusercontent.com/<owner>/<repo>/main/repo.json` (once the workflow has written it).
+3. Open **AniTime** in that source → **Get** → it appears in **Tweaks** → **From sources**, switched on.
+4. Lock the screen. The girls hold the digits of the time; the date is above them.
+
+The address is shown, ready to copy, on the Pages root (`https://<owner>.github.io/<repo>/`).
+
+Settings are in the tweak's row in **Tweaks**: animation style, scale, vertical offset, 12/24-hour time.
+The tweak's switch turns it off and gives the stock clock back.
+
+## How the port works
+
+A jinsb script runs JavaScript in jinsb's `Script.m` and works on SpringBoard through the bridge: messages
+to SpringBoard's objects, method hooks, timers, `views()`. This tweak:
+
+* hooks `SBFLockScreenDateView` (`-layoutSubviews`, `-didMoveToWindow`) and
+  `SBFLockScreenDateViewController` (`-viewDidLayoutSubviews`) — the container of the lock screen's stock
+  date and time;
+* hides the stock time label (`_timeLabel`, or the container's own label holding a clock string);
+* adds its own `UIView` over it: a `UILabel` with the date and five `UIImageView`s — four digits and the
+  colon, in AniTime's layout (45 × 100 pt per digit at scale 1.0, 18 × 100 for the colon, 3 pt gaps,
+  centred), placed in the container's own coordinates (so rotation and other devices need no special case).
+
+The sprites are the original GIFs of the AniTime package, as the two public ports of it carry them —
+[AniTime6](https://github.com/physmathdev/AniTime6) (`layout/Library/Application Support/AniTime6`) and
+[LSClock](https://github.com/hidoxd/free-anitime-ios-18.5) (`Resources`). They travel inside the script as
+`data:image/gif;base64,…` URIs and become `UIImage`s inside SpringBoard (`+[UIImage imageWithData:]` — a
+JS string crosses the bridge as a UTF-8 string, which is already valid base64 for `NSData`), so each GIF's
+frame timing and drawing is UIKit's own. `Static` uses the still first frame of each GIF.
+
+Known limits of the script bridge (jinsb's own documentation): a hook costs about a millisecond and runs on
+SpringBoard's main thread — fine on `layoutSubviews` of one view, and the minute timer only rebuilds the
+views when the minute changes.
+
+## Repository
+
+```
+src/
+  tweak.template.js        the script (the one file to edit)
+  tweak.js                 the script with the sprites in it (written by make_payload.py)
+  package.json             id, name, version, description, prefs (the rows of the settings page)
+  fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
+  make_payload.py          template + gifs/sprites.json -> src/tweak.js
+  refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)
+  to_pages.py              repo.json -> build/pages: stable.json, beta.json, repo.json, index.html
+  check.py                 the checks (shapes of the source, sprites, syntax, a dry run)
+.github/workflows/build.yml  fetches, builds, checks, publishes to Pages, keeps repo.json as an artifact
+.github/workflows/ci.yml     runs the checks on push
+```
+
+## Rebuilding
+
+```sh
+python3 src/fetcher.py     # GIFs from the two ports -> gifs/sprites.json -> src/tweak.js -> repo.json
+python3 src/check.py       # shapes, base64/GIF headers, syntax and a dry run (node, if installed)
+```
+
+`fetcher.py` needs the network and (for the Static setting) Pillow: `pip install pillow`. It also runs
+`to_pages.py`, which writes the Pages folder `build/pages`:
+
+```
+build/pages/stable.json     the source — the address to add in jinsb
+build/pages/beta.json       the same packages, named "AniTime (beta)"
+build/pages/repo.json       the same packages, the name jinsb's own template uses
+build/pages/index.html      the page that shows the stable.json address to copy
+```
+
+The workflow does all of it on every push and publishes `build/pages` to GitHub Pages. Pages must be set
+to deploy from GitHub Actions (Settings → Pages → Source: GitHub Actions) once, in the repository the
+first build runs in.
+
+## What was not checked
+
+Nothing here was run on a device: the hooks' class and method names are the ones iOS 18 and earlier use
+(`SBFLockScreenDateView` / `SBFLockScreenDateViewController`), and the jinsb bridge is used as documented in
+its `source_template/README.md` and `Script.m`. If the lock screen date view has been renamed or reshaped in
+iOS 27, the tweak logs "AniTime …" lines into jinsb's log and simply shows nothing; the class names are in
+one place in `src/tweak.template.js`.

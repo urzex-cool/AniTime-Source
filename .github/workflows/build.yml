@@ -1,0 +1,62 @@
+name: build source
+
+# Fetches the AniTime sprites (AniTime6 / LSClock public ports), builds src/tweak.js and repo.json, checks
+# them, and publishes the source to GitHub Pages, so jinsb can add it by its https address.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pillow (still first frames of the GIFs)
+        run: pip install --quiet pillow
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: fetch the sprites, build the script and the source
+        run: python3 src/fetcher.py
+        env:
+          SOURCE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/stable.json
+      - name: checks
+        run: python3 src/check.py
+      - name: the source is one file (repo.json) and the Pages folder has stable.json
+        run: |
+          test -s repo.json
+          test -s build/pages/stable.json
+          test -s build/pages/repo.json
+          python3 -c "import json; a=json.load(open('build/pages/stable.json')); b=json.load(open('build/pages/repo.json')); assert a['packages']==b['packages'], 'stable.json and repo.json differ'; print('stable.json == repo.json (packages)')"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/pages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: |
+            repo.json
+            build/pages/stable.json
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

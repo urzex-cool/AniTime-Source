@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+# make_payload.py - puts the sprites into the script.
+#   ./gifs/sprites.json   { "0": {"gifs": "data:image/gif;base64,...", "still": "..."}, ... "colon": ..., "dot": ... }
+#                         (made from gifs/montage.jpg with Pillow: README.md)
+# into src/tweak.template.js -> src/tweak.js: the @@PAYLOAD@@ marker becomes the SPRITE_DATA object literal.
+import json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+MARK = "@@PAYLOAD@@"
+
+def main():
+    sprites_path = os.path.join(ROOT, "gifs", "sprites.json")
+    if not os.path.exists(sprites_path):
+        sys.exit("make_payload: gifs/sprites.json is missing - build it from gifs/montage.jpg (README.md)")
+    sprites = json.load(open(sprites_path, encoding="utf-8"))
+    names = [str(i) for i in range(10)] + ["colon", "dot"]
+    for k in names:
+        v = sprites.get(k)
+        if not isinstance(v, dict) or not str(v.get("gifs", "")).startswith("data:image/gif;base64,"):
+            sys.exit("make_payload: sprite %s in gifs/sprites.json is not a data: URI of a GIF" % k)
+    wanted = {"gifs": {k: sprites[k]["gifs"] for k in names},
+              "static": {k: (sprites[k].get("still") or sprites[k]["gifs"]) for k in names}}
+    literal = json.dumps(wanted, separators=(",", ":"))
+    template = open(os.path.join(HERE, "tweak.template.js"), encoding="utf-8").read()
+    if MARK not in template:
+        sys.exit("make_payload: the %s marker is missing in the template" % MARK)
+    out = template.replace(MARK, literal, 1)
+    open(os.path.join(HERE, "tweak.js"), "w", encoding="utf-8").write(out)
+    print("make_payload: %d sprites -> src/tweak.js (%d bytes)" % (len(names), len(out)))
+
+if __name__ == "__main__": main()
