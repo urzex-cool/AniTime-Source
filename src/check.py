@@ -274,7 +274,8 @@ def main():
             # the date label showed, the digits stayed empty because no sprite image was ever made)
             if not is_template:
                 check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
-            check(res.get("hidden", 0) > 0, "dry run: %d alpha/hidden change(s) hid the stock date and time" % res.get("hidden", 0))
+            # the hide of the stock date is the probe's line below: the bare hooks get stand-ins for every
+            # subview, and what they hide is counted there on a real-looking view tree
             rp = dry_run(node, runnable, base, HIDE_PROBE)
             if rp.returncode != 0:
                 check(False, "dry run: the hide probe crashed (" + (rp.stderr.strip().splitlines()[-1] if rp.stderr.strip() else "failed") + ")")
