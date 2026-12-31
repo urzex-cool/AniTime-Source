@@ -1,13 +1,14 @@
 // ControlCenter27 — inspired by Ning. Never traverse SpringBoard during layout.
 (() => {
   // Containers and sliders own separate masks for the track and live fill.
-  const targets = ['CCUIButtonModuleView','CCUIRoundButton','CCUIControlCenterButton','C27ButtonModuleView'];
+  const container = 'CCUIContentModuleContainerView';
+  const targets = ['CCUIButtonModuleView','CCUIRoundButton','CCUIControlCenterButton','C27ButtonModuleView',container];
   const pending = new Map(), records = new Map();
   let active = true, scheduled = false, radius, mode, hide, effect, revision = 0;
   function prefs() {
     const n = pref('corner');
     radius = n == null || !Number.isFinite(+n) ? 16 : Math.max(0, Math.min(60,+n));
-    mode = String(pref('background') || 'Liquid Glass');
+    mode = pref('ios18') === false || pref('ios18') === 0 ? String(pref('background') || 'Liquid Glass') : 'ios18';
     hide = !!pref('hideLabels');
     effect = null;
   }
@@ -33,7 +34,9 @@
     }
     const b = v.bounds(), size = b[2]+'x'+b[3];
     if (!(b[2]>=16 && b[3]>=16)) return;
-    const value = Math.min(radius,b[2]/2,b[3]/2);
+    const classic = mode === 'ios18';
+    const side = Math.min(b[2],b[3]);
+    const value = classic ? (side < 100 ? side/2 : Math.min(34,side*0.23)) : Math.min(radius,side/2);
     if (r && r.size === size && r.rev === revision) return;
     if (r) undo(r);
     r = {v,size,rev:revision,undo:[]};
@@ -41,7 +44,10 @@
     if (hide) for (const child of v.subviews() || []) {
       if (/Label/.test(String(child).split(':')[0])) change(r,child,'isHidden','setHidden:',true);
     }
-    const blur = mode === 'Блюр iOS 15';
+    const outer = String(v.class()).includes(container);
+    // Leave compact wrappers and vertical slider masks entirely to UIKit.
+    if (outer && (!classic || side < 100 || b[3] > b[2]*1.5)) return;
+    const blur = classic || mode === 'Блюр iOS 15';
     const tint = mode === 'Тёмный' || mode === 'Светлый';
     if (blur && !effect) effect = cls('UIBlurEffect').call('effectWithStyle:',16);
     if (blur && !effect) return;
@@ -95,7 +101,6 @@
     }
   }
   // Reflow sibling modules together, preserving the original grid for reversal.
-  const container = 'CCUIContentModuleContainerView';
   const saved = new Map();
   let five = false, gridPending = false;
   function same(a,b) { return a.every((n,i) => Math.abs(n-b[i]) < 0.6); }
