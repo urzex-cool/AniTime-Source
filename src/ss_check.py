@@ -80,7 +80,7 @@ class StandView {
   }
 }
 class PresenterView extends StandView {
-  constructor(bid) { super([0, 0, 0, 0]); this.bid = bid; }
+  constructor(bid) { super([0, 0, 0, 0]); this.bid = bid; this.presentationView = () => this; }
 }
 function sceneFor(bid) {
   if (!APPS[bid]) return null;
@@ -94,7 +94,7 @@ function sceneFor(bid) {
             activate() { this.active = true; return this; },
             deactivate() { this.active = false; return this; },
             invalidate() { this.dead = true; return this; },
-            presentationView: () => { if (!p.view) { p.view = new PresenterView(bid); WINDOWS.push(p.view); } return p.view; }
+            presentationView: () => new PresenterView(bid)
           };
           PRESENTERS.push(p); return p;
         }
