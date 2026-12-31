@@ -133,7 +133,8 @@ function __log(s) { LINES.push(String(s)); }
 HIDE_PROBE = r"""
 let probeProblems = [];
 try {
-  const seenBefore = HIDDEN.seen.length;
+  // the HIDDEN log is compared as the view tree the probe built, not as what the hooks did before
+  HIDDEN.seen.length = 0;
   const glyphLabel = host("_UILegibilityLabel", [], host("SBFLegibilityView"));
   const timeImage = host("UIImageView", [glyphLabel], host("UIView"));
   const dateLabel = host("UILabel", [], host("_SBFLockScreenDateStringView"));
@@ -141,7 +142,7 @@ try {
   const container = host("UIView", [timeImage], host("SBFLockScreenDateView"));
   const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
   hideStockTime(dateView);
-  const made = HIDDEN.seen.slice(seenBefore);
+  const made = HIDDEN.seen.slice();
   const classes = ["UILabel", "UIImageView", "UIView", "_SBFLockScreenDateStringView", "_UILegibilityLabel"];
   const missing = [];
   for (const c of classes) {
@@ -151,7 +152,7 @@ try {
   }
   const stranger = made.filter(function (m) { return classes.indexOf(m.replace(/ (hidden|alpha)$/, "")) < 0; });
   if (missing.length || stranger.length) {
-    probeProblems.push("hideStockTime: " + (missing.length ? "missing " + missing.join(", ") : "all hidden") + (stranger.length ? "; also " + stranger.join(", ") : ""));
+    probeProblems.push("hideStockTime: " + (missing.length ? "missing " + missing.join(", ") : "all hidden") + (stranger.length ? "; also " + stranger.join(", ") : "") + " | log: " + JSON.stringify(made));
   }
 } catch (e) { probeProblems.push(String(e)); }
 """
