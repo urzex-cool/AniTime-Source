@@ -13,4 +13,6 @@ jobs:
         with:
           node-version: "20"
       - name: check
-        run: python3 src/check.py
+        run: |
+          python3 src/check.py
+          python3 src/sb_check.py

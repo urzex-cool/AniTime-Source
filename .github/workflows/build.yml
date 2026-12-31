@@ -36,7 +36,9 @@ jobs:
       - name: checks
         run: |
           node --check src/controlcenter.js
+          node --check src/snowboard.js
           python3 src/check.py
+          python3 src/sb_check.py
       - name: the source is one file (repo.json) and the Pages folder has stable.json
         run: |
           test -s repo.json

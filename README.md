@@ -60,6 +60,29 @@ Known limits of the script bridge (jinsb's own documentation): a hook costs abou
 SpringBoard's main thread — fine on `layoutSubviews` of one view, and the minute timer only rebuilds the
 views when the minute changes.
 
+## SnowBoard (the theming engine), ported too
+
+The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDev) as a script tweak —
+`src/snowboard.js` + `src/snowboard.json`. Its themes are folders of images named after what they replace
+(`AppIcon@3x.png`, `AppIconMask@3x.png`, `Dock@3x.png`, `Badge@3x.png`, `PageDots@3x.png`, `FolderIcon@3x.png`, ...).
+
+* **Reading a theme.** A jinsb script has the bridge and nothing else: no file system, no pages, no WebView of its
+  own. So the theme's address is a folder on the web (GitHub Pages of a theme repository, or any server that shows a
+  file listing) and its images are fetched with `NSData`'s `dataWithContentsOfURL:` through the bridge, one by one;
+  the bytes go into `+[UIImage imageWithData:]`.
+* **Putting it on.** `SBIconView`'s icon image view gets `AppIcon@3x.png` (its `iconImageView`'s image, or the
+  `UIImageView` inside it), the mask view gets `AppIconMask@3x.png`, `SBDockView` gets `Dock@3x.png`,
+  `SBIconBadgeView` gets `Badge@3x.png`, `SBIconListPageControl` gets `PageDots@3x.png`. The hooks
+  (`SBIconView -layoutSubviews`, `-didMoveToWindow`) only queue a step; the images are set there.
+* **The sheet.** While the "preview" setting is on, a small sheet shows the theme's images on tiles (a `UIWindow`
+  at level 1000, no view controller of its own).
+* **The switch.** Off: the images the views had before are put back (`setImage:` with the image kept before).
+* **What the port cannot do.** SnowBoard is compiled into every process: an app's own icon, the Settings app, the
+  status bar, Control Center, the respring logo, sounds, fonts and widget extensions are out of a script's reach
+  (see the top of `src/snowboard.js`).
+
+`src/sb_check.py` is its check (the manifest, `node --check`, and a dry run against stand-ins for the bridge).
+
 ## Repository
 
 ```
@@ -67,6 +90,9 @@ src/
   tweak.template.js        the script (the one file to edit)
   tweak.js                 the script with the sprites in it (written by make_payload.py)
   package.json             id, name, version, description, prefs (the rows of the settings page)
+  snowboard.js             SnowBoard for jinsb (the theming engine): the script
+  snowboard.json           its package (prefs: themeURL, showIcons, showMask, showDock, showBadge, showDots, preview)
+  sb_check.py              the checks for SnowBoard (manifest, syntax, a dry run)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)
