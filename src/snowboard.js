@@ -402,8 +402,8 @@ function lzma2Decode(src, start, dictProp) {
           const slot = bittree(probs.posSlot, lenState * 64, 6);
           if (slot < 4) rep0 = slot;
           else { const nd = (slot >> 1) - 1; rep0 = (2 | (slot & 1)) << nd;
-            if (slot < 14) rep0 += bittreeRev(probs.specPos, rep0 - slot, nd); else { rep0 += direct(nd - 4) << 4; rep0 += bittreeRev(probs.align, 0, 4); } }
-          if (rep0 === 0xFFFFFFFF) break;             // the end marker
+            if (slot < 14) rep0 += bittreeRev(probs.specPos, rep0 - slot - 1, nd); else { rep0 += direct(nd - 4) << 4; rep0 += bittreeRev(probs.align, 0, 4); } }
+          if (rep0 < 0) break;                        // the end marker (rep0 = 0xFFFFFFFF, as -1 in 32-bit arithmetic)
         }
         for (let i = 0; i < len && done < limit; i++) { const b = get(rep0); put(b); curChunk.push(b); done++; }
       }
