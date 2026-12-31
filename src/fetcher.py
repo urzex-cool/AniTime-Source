@@ -15,7 +15,7 @@ ROOT = os.path.dirname(HERE)
 GIFS = os.path.join(HERE, "gifs")
 
 # the AniTime6 port has animated/0..9.gif, colon.gif, dot.gif; LSClock has 0..9.gif and colon.gif
-SPRITES = {str(i): i for i in range(10)}
+SPRITES = {str(i): str(i) for i in range(10)}
 SPRITES.update({"colon": "colon", "dot": "dot"})
 
 A6 = "https://raw.githubusercontent.com/physmathdev/AniTime6/main/layout/Library/Application%20Support/AniTime6/animated/"

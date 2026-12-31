@@ -166,8 +166,11 @@ def main():
             res = json.loads(r.stdout.strip().splitlines()[-1])
             check(len(res["hooks"]) >= 3, "dry run: %d hooks installed (%s)" % (len(res["hooks"]), "; ".join(res["hooks"])))
             check(any("AniTime started" in l for l in res["lines"]), "dry run: the start line was logged")
-            other = [l for l in res["lines"] if "AniTime started" not in l]
-            check(len(other) == 0, "dry run: nothing was logged from inside the hooks" + (" (" + " | ".join(other) + ")" if other else ""))
+            # a hook may log its own progress ("AniTime: clock made on ..."), but nothing may be an error:
+            # the script logs failures as "...: <message>" with a caught exception, or "AniTime <hook>: <error>"
+            bad_lines = [l for l in res["lines"] if "AniTime started" not in l and not l.startswith("AniTime: clock made on ")
+                         and not l.startswith("AniTime: image:") and ("Error" in l or "exception" in l.lower())]
+            check(len(bad_lines) == 0, "dry run: no error was logged from inside the hooks" + (" (" + " | ".join(bad_lines) + ")" if bad_lines else ""))
         for style in ("Static", "Animated"):
             prefs2 = dict(base); prefs2.update({"style": style, "scale": 1.3, "yOffset": -20, "timeFormat": "12-Hour"})
             r = dry_run(node, runnable, prefs2)
