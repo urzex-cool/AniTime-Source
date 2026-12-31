@@ -332,7 +332,7 @@ function lzma2Decode(src, start, dictProp) {
   const ring = new Uint8Array(ringSize); let rpos = 0;
   const out = []; let outLen = 0;
   let posTotal = 0;                                  // bytes decoded since the dictionary was reset (for the posState)
-  let p = start, propsByte = -1, lc = 3, lp = 0, pb = 2, state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
+  let p = start, lc = 3, lp = 0, pb = 2, state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
   let probs = null;
 
   function makeProbs() {
@@ -415,26 +415,28 @@ function lzma2Decode(src, start, dictProp) {
   while (p < src.length) {
     const c = src[p++];
     if (c === 0x00) break;                            // end of the LZMA2 stream: this is where the block's data ends
+    // the dictionary is reset by control >= 0xE0 and by an uncompressed chunk of control 0x01 (liblzma's rule);
+    // after it the next LZMA chunk must carry properties (control >= 0xC0)
+    if (c >= 0xE0 || c === 0x01) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; posTotal = 0; probs = null; }
     if (c === 0x01 || c === 0x02) {
       const len = (src[p] << 8) | src[p + 1]; p += 2;
-      if (c === 0x01 || probs === null) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null; lc = 3; lp = 0; pb = 2; }
       const d = src.subarray(p, p + len); p += len;
       for (let i = 0; i < d.length; i++) { ring[rpos] = d[i]; rpos = (rpos + 1) & (ringSize - 1); }
-      out.push(d); outLen += d.length;
+      out.push(d); outLen += d.length; posTotal += len;
       continue;
     }
     if (c < 0x80) { log("SnowBoard: xz: bad LZMA2 control byte " + c); return null; }
     const u16 = (src[p] << 8) | src[p + 1], c16 = (src[p + 2] << 8) | src[p + 3]; p += 4;
-    // the control byte: bits 7..5 = 1 (0b1xx is the lzma chunk), the reset depends on bits 6..5 (0,1,2,3):
-    //   0x80..0x9F (reset 0/1): unpacked size = u16; 0xA0..0xBF (reset 2): same, props follow; 0xC0..0xFF (reset 3
-    //   when bits 6..5 are 3, i.e. 0xE0..0xFF): the top of the unpacked size is in bits 4..0
-    const reset = (c >> 5) & 3;
-    let unpacked, compressed;
-    if (c >= 0xC0) { unpacked = ((c & 0x1f) << 16) + u16 + 1; compressed = c16 + 1; } else { unpacked = u16; compressed = c16 + 1; }
-    if (reset === 3) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; lc = 3; lp = 0; pb = 2; probs = null; posTotal = 0; }
-    if (reset === 2) { state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null; }
-    if (reset === 1) { state = 0; rep0 = rep1 = rep2 = rep3 = 0; }
-    if (reset === 2 || reset === 3) { const pr = src[p++]; lc = pr % 9; lp = Math.floor((pr / 9) % 5); pb = Math.floor(pr / 45); propsByte = pr; }
+    // an LZMA chunk: the high five bits of the unpacked size come from the control byte; both sizes are stored
+    // minus one (liblzma's lzma2_decoder.c: uncompressed_size = ((control & 0x1F) << 16) + u16 + 1)
+    const unpacked = ((c & 0x1F) << 16) + u16 + 1, compressed = c16 + 1;
+    if (c >= 0xC0) {
+      // new properties (a new lc / lp / pb byte), which also resets the state, the distances and the probability models
+      const pr = src[p++]; lc = pr % 9; lp = Math.floor((pr / 9) % 5); pb = Math.floor(pr / 45);
+      state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null;
+    } else if (c >= 0xA0) {
+      state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null;      // state reset, the properties stay
+    }
     if (probs === null) makeProbs();
     const data = src.subarray(p, p + compressed); p += compressed;
     const chunks = [];
