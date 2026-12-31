@@ -104,28 +104,8 @@ function makeSpriteView(index) {
   return v;
 }
 
-function makeDateLabel() {
-  let label = null;
-  try {
-    label = cls("UILabel").alloc().initWithFrame_([0, 0, 300, 18]);
-    if (!label) return null;
-    label.setBackgroundColor_(null);
-    label.setTextAlignment_(1);                   // NSTextAlignmentCenter
-    label.setTextColor_(cls("UIColor").call("whiteColor"));
-    let font = cls("UIFont").call("fontWithName:size:", "HelveticaNeue-Light", 17);
-    if (!font) font = cls("UIFont").call("systemFontOfSize:weight:", 17, 0.3);
-    label.setFont_(font);
-    label.setAdjustsFontSizeToFitWidth_(true);
-    label.setMinimumScaleFactor_(0.7);
-    label.setNumberOfLines_(1);
-    label.layer().setShadowColor_(cls("UIColor").call("blackColor").call("CGColor"));
-    label.layer().setShadowOpacity_(0.65);
-    label.layer().setShadowRadius_(1.6);
-    label.layer().setShadowOffset_([0, 1]);
-  } catch (e) { /* the label is cosmetic */ }
-  return label;
-}
-
+// Only the clock: no date label of our own - the lock screen's date and the stock clock are hidden
+// (hideStock), and the four girls and the colon stand alone, centred in the date view.
 function makeClock(host) {
   let view = null;
   try {
@@ -137,8 +117,6 @@ function makeClock(host) {
     view.setTag_(CLOCK_TAG);
     view.setAutoresizingMask_(18);                // flexible width and height
   } catch (e) { log("AniTime: clock view: " + e); return null; }
-  const dateLabel = makeDateLabel();
-  if (dateLabel) view.addSubview_(dateLabel);
   const slots = [];
   for (let i = 0; i < 4; i++) { const v = makeSpriteView(null); slots.push(v); if (v) view.addSubview_(v); }
   const colon = makeSpriteView("colon");
@@ -147,28 +125,22 @@ function makeClock(host) {
   // if jinsb goes away (killed, or SpringBoard respawned), SpringBoard's own clock comes back: one message,
   // on the container view - nothing dead stays on screen keeping a stale time
   try { whenGone(view, "setHidden:", 1); } catch (e) {}
-  return { host: host, view: view, dateLabel: dateLabel, slots: slots, colon: colon, dateFormatter: null, lastTime: null, lastDate: null, running: false, size: null, stockHidden: false };
-}
-
-// The date in the language of the device, as "Пятница, 30 декабря" (first letter in capitals, as AniTime did).
-function makeDateFormat() {
-  const formatter = cls("NSDateFormatter").alloc().init();
-  const locale = cls("NSLocale").call("currentLocale");
-  let template = null;
-  try { template = cls("NSDateFormatter").call("dateFormatFromTemplate:options:locale:", "EEEEdMMMM", 0, locale); } catch (e) {}
-  formatter.setLocale_(locale);
-  formatter.setDateFormat_(template || "EEEE, d MMMM");
-  return formatter;
+  return { host: host, view: view, slots: slots, colon: colon, lastTime: null, running: false, size: null, stockHidden: false };
 }
 
 function updateClock(c, animate) {
   if (!c || !c.view) return;
-  const now = cls("NSDate").call("date");
-  const formatter = cls("NSDateFormatter").alloc().init();
-  formatter.setLocale_(cls("NSLocale").call("localeWithLocaleIdentifier:", "en_US_POSIX"));
-  formatter.setDateFormat_(use24h() ? "HHmm" : "hhmm");
-  const time = String(formatter.call("stringFromDate:", now));
-  if (time.length < 4) return;
+  let time = null;
+  try {
+    if (!c.timeFormatter) {
+      const formatter = cls("NSDateFormatter").alloc().init();
+      formatter.setLocale_(cls("NSLocale").call("localeWithLocaleIdentifier:", "en_US_POSIX"));
+      c.timeFormatter = formatter;
+    }
+    c.timeFormatter.setDateFormat_(use24h() ? "HHmm" : "hhmm");
+    time = String(c.timeFormatter.call("stringFromDate:", cls("NSDate").call("date")));
+  } catch (e) { log("AniTime: time: " + e); return; }
+  if (!time || time.length < 4) return;
 
   if (time !== c.lastTime) {
     const first = c.lastTime === null;
@@ -181,30 +153,9 @@ function updateClock(c, animate) {
       else after(0.04 * i, () => { if (c.running) setSprite(c.slots[i], digit); });
     }
   }
-
-  let dateText = "";
-  try {
-    if (!c.dateFormatter) c.dateFormatter = makeDateFormat();
-    dateText = String(c.dateFormatter.call("stringFromDate:", now) || "");
-  } catch (e) {}
-  if (dateText.length) dateText = dateText.charAt(0).toUpperCase() + dateText.slice(1);
-  if (dateText !== c.lastDate) {
-    const firstDate = c.lastDate === null;
-    c.lastDate = dateText;
-    if (c.dateLabel) {
-      try {
-        c.dateLabel.setText_(dateText);
-        if (!firstDate && animate) {
-          const label = c.dateLabel;
-          label.setAlpha_(0);
-          cls("UIView").call("animateWithDuration:animations:", 0.35, () => label.setAlpha_(1));
-        } else c.dateLabel.setAlpha_(1);
-      } catch (e) {}
-    }
-  }
 }
 
-// Layout in the container's own coordinates: the date above, the clock centred in the container.
+// The girls and the colon centred in the container, nothing above them.
 function layoutClock(c) {
   if (!c || !c.view) return;
   let b;
@@ -214,10 +165,6 @@ function layoutClock(c) {
   const totalW = digitW * 4 + colonW + gap * 4;
   let x = Math.floor((W - totalW) * 0.5);
   const top = Math.round((H - digitH) * 0.5 + verticalOffset());
-  const dateH = 18;
-  try {
-    if (c.dateLabel) c.dateLabel.setFrame_([Math.floor((W - 300) * 0.5), Math.max(0, top - dateH - 2), 300, dateH]);
-  } catch (e) {}
   // the order AniTime6 lays them out in: digit 0, digit 1, colon, digit 2, digit 3
   const order = [0, 1, -1, 2, 3];
   for (let k = 0; k < order.length; k++) {
@@ -235,31 +182,22 @@ function clockIndexFor(host) {
   return -1;
 }
 
-// The stock time label inside the container: hidden, not removed (Apple's layout still uses it). Found by
-// its ivar name, or, if iOS renamed it, as the label of the container that holds a clock string.
+// Everything the container holds besides our clock view - the stock time and the date ("Чт 31 дек.") - is
+// hidden, not removed (Apple's layout still uses it). Only the clock shows.
 function hideStockTime(host) {
-  try {
-    const label = host.call("valueForKey:", "_timeLabel");
-    if (label && label.respondsToSelector_("setHidden:")) {
-      label.setHidden_(true);
-      label.setAlpha_(0);
-      return true;
-    }
-  } catch (e) { /* no such key */ }
+  let any = false;
   try {
     const subs = host.subviews() || [];
     for (let i = 0; i < subs.length; i++) {
       const v = subs[i];
-      if (String(v.class()) !== "UILabel") continue;
-      const t = String(v.call("text") || "").trim();
-      if (t.length >= 3 && t.length <= 12 && /^[0-9:.\s]+$/.test(t)) {
-        v.setHidden_(true);
-        v.setAlpha_(0);
-        return true;
-      }
+      if (!v) continue;
+      try { if (v.tag() === CLOCK_TAG) continue; } catch (e) {}
+      try { if (!v.hidden) v.setHidden_(true); } catch (e) {}
+      try { v.setAlpha_(0); } catch (e) {}
+      any = true;
     }
   } catch (e) {}
-  return false;
+  return any;
 }
 
 function clockFor(host) {
@@ -278,7 +216,7 @@ function clockFor(host) {
   const resized = size !== null && size !== c.size;
   if (resized) { c.size = size; try { c.view.setFrame_(host.bounds()); } catch (e) {} }
   if (c.view.hidden) { try { c.view.setHidden_(false); } catch (e) {} }
-  if (!c.running) { c.running = true; c.lastTime = null; c.lastDate = null; }
+  if (!c.running) { c.running = true; c.lastTime = null; }
   if (!c.stockHidden) c.stockHidden = hideStockTime(host);
   if (resized) layoutClock(c);
   if (resized || c.lastTime === null) updateClock(c, false);
@@ -352,7 +290,7 @@ function applyAll() {
       c.view.setHidden_(false);
       for (let i = 0; i < 4; i++) setSprite(c.slots[i], i);
       setSprite(c.colon, "colon");
-      c.lastTime = null; c.lastDate = null;
+      c.lastTime = null;
       c.stockHidden = false;                     // let hideStockTime look again
       layoutClock(c);
       updateClock(c, false);
