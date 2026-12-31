@@ -38,6 +38,9 @@ const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
 const HOSTS = [];                                // the stand-in objects, so a probe can hand the script real views
 const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
 const HIDDEN = { seen: [] };                     // alpha/visibility changes the script made (it must hide the stock date)
+// the objects of the view tree a probe builds: each host keeps its subviews and superview in these maps,
+// so -subviews and -superview are answered in __send like every other message a script sends
+const SUBS = new WeakMap(), SUPER = new WeakMap();
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
 // how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
 // with another number of arguments fails the same way it does in jinsb ("%@ takes %lu argument(s), %lu given")
@@ -64,44 +67,40 @@ function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
   const o = new Proxy(fn, {
     get(t, k) {
-      // the stand-in's own answers are real values: a subview list, a class name, a frame - the script's
-      // walk over a view tree needs those; what the script sends to a view is counted in __send
+      // the stand-in answers with the same values a real view does: its class, a subview list, its
+      // superview, a frame, and a window; only what the script changes is counted
       if (k === "__cls") return cls;                              // what the object is, for the log
       if (k === "toString") return () => "host(" + cls + ")";      // String(obj) in the script
-      if (k === "class") return () => cls;
-      if (k === "bounds" || k === "frame") return () => [0, 0, 393, 852];
-      if (k === "window") return () => host("w");
-      if (k === "subviews") return () => subs || [];
-      if (k === "superview") return () => superview || host("super");
-      if (k === "respondsToSelector_") return () => true;
-      if (k === "text") return () => "";
-      if (k === "alpha") return () => 1;
-      if (k === "hidden") return () => false;
       if (k === "call") return (s, ...a) => __send(o, s, a);
-      if (typeof k !== "string") return undefined;
+      if (typeof k !== "string" || k === "then" || k === "toJSON") return undefined;
       return (...a) => __send(o, k, a);
     },
     apply() { return host("r"); },
   });
+  SUBS.set(o, subs || []);
+  SUPER.set(o, superview || null);
   HOSTS.push(o);
   return o;
 }
 function __send(t, s, a) {
   const want = arity_of(s);
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
-  // the receiver of the message (t): what the log and the script's reading of the view tree (class, a
-  // label's string) say of it is its own class name, not a stand-in for the answer
+  // t is the object the message went to; its own class is what the log records
   const cls = () => (t && t.__cls ? String(t.__cls) : "?");
   if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if (/^setHidden[:_]$/.test(s) && a[0]) HIDDEN.seen.push(cls() + " hidden");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
-  // the plain answers the script's reading of a view tree needs: a subview list, a class name, a frame
+  // the view's own plain answers, as the script reading a view tree expects them
   if (s === "class") return cls();
-  if (s === "subviews") return [];
-  if (s === "superview") return null;
+  if (s === "subviews") return (t && SUBS.get(t)) || [];
+  if (s === "superview") return (t && SUPER.get(t)) || null;
   if (s === "bounds" || s === "frame") return [0, 0, 393, 852];
-  if (s === "count") return 0;
+  if (s === "window") return host("w");
+  if (s === "hidden") return false;
+  if (s === "alpha") return 1;
+  if (s === "text") return "";
+  if (s === "respondsToSelector_") return true;
   return host(s);
 }
 const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData"];
