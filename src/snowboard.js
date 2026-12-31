@@ -343,7 +343,7 @@ function lzma2Decode(src, start, dictProp) {
       isRepG0: new Uint16Array(12).fill(1024), isRepG1: new Uint16Array(12).fill(1024), isRepG2: new Uint16Array(12).fill(1024),
       isRep0Long: new Uint16Array(12 * 16).fill(1024),
       posSlot: new Uint16Array(kNumLenToPosStates * 64).fill(1024),
-      specPos: new Uint16Array(kNumFullDistances - kEndPosModelIndex).fill(1024),
+      specPos: new Uint16Array(kNumFullDistances - kEndPosModelIndex + 8).fill(1024),
       align: new Uint16Array(1 << kNumAlignBits).fill(1024),
       len: new Uint16Array(2 + 128 + 128 + 256).fill(1024),          // the length coder: choices, low, mid, high
       repLen: new Uint16Array(2 + 128 + 128 + 256).fill(1024),        // the same, for the repeated distances
