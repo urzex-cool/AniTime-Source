@@ -23,7 +23,7 @@
 // back exactly; the settings in jinsb: Edit mode, Circle tiles, Page dots, Hide module labels, Size.
 
 const CC18_ID = 'ControlCenter18';
-const CC18_VERSION = '1.0.0';
+const CC18_VERSION = '1.0.1';
 const CC18_TAG = 0x433138;
 
 // The class names of the iOS 27 Control Center this script touches.

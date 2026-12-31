@@ -1,7 +1,7 @@
 {
   "id": "com.urzex.controlcenter18",
   "name": "ControlCenter18",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "urzex-cool · port of ControlCenter18 (evgeniy558) for jinsb",
   "section": "Control Center",
   "description": "Пункт управления iOS 18 на iOS 27.0 – 27.2.x: круглые плитки, скруглённая панель, точки страниц и режим редактирования — поверх штатной сетки SpringBoard.",
