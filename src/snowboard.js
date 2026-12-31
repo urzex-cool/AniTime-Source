@@ -228,8 +228,11 @@ function inflate(src, start) {
       for (let i = 0; i < len; i++) out.push(src[p++]); outLen += len; if (last) break; continue;
     }
     let litLens, distLens;
-    const fixedLit = [8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8];
-    if (type === 1) { litLens = fixedLit.slice(); distLens = new Array(30).fill(5); }
+    if (type === 1) {
+      // the fixed Huffman code of RFC 1951 3.2.6: 0-143 = 8 bits, 144-255 = 9, 256-279 = 7, 280-287 = 8
+      litLens = new Array(288).fill(8); for (let i = 144; i < 256; i++) litLens[i] = 9; for (let i = 256; i < 280; i++) litLens[i] = 7;
+      distLens = new Array(32).fill(5);
+    }
     else {
       const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
       const order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
