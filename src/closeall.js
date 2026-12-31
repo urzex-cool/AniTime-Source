@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.1.0";
+const CA_VERSION = "1.1.1";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -548,51 +548,69 @@ function attachButton(card) {
 // Is that card container really on the screen: in a window, not hidden, not faded, its frame on the display, and
 // what -hitTest: finds at its middle is the card itself (nothing above it: home screen, an app). The switcher's
 // views stay in SpringBoard after it is closed - that is why the button put on them stayed everywhere.
-function cardVisible(card) {
-  if (!card) return false;
+function cardVisible(card, np) {
+  if (!card) return { vis: false, dehydrated: false };
   let w = null;
-  try { w = card.window(); } catch (e) { return false; }
-  if (!w) return false;
-  try { if (w.isHidden()) return false; } catch (e) {}
+  try { w = card.window(); } catch (e) { return { vis: false, dehydrated: false }; }
+  if (!w) return { vis: false, dehydrated: false };
+  try { if (w.isHidden()) return { vis: false, dehydrated: false }; } catch (e) {}
   let v = card, n = 0, cx = 0, cy = 0, have = false;
   while (v && n++ < 8) {
-    try { if (v.isHidden()) return false; } catch (e) {}
-    try { if (Number(v.alpha()) < 0.05) return false; } catch (e) {}
+    try { if (v.isHidden()) return { vis: false, dehydrated: false }; } catch (e) {}
+    try { if (Number(v.alpha()) < 0.05) return { vis: false, dehydrated: false }; } catch (e) {}
     if (!have) {
       try {
         const r = card.call("convertRect:toView:", card.bounds(), null);
         const wb = w.bounds();
-        if (!r || r.length < 4 || !wb || wb.length < 4) return false;
+        if (!r || r.length < 4 || !wb || wb.length < 4) return { vis: false, dehydrated: false };
         const cw = Number(r[2]), ch = Number(r[3]);
-        if (!(cw > 40 && ch > 40)) return false;
+        if (!(cw > 40 && ch > 40)) return { vis: false, dehydrated: false };
         cx = Number(r[0]) + cw / 2; cy = Number(r[1]) + ch / 2;
-        if (!(cx > 0 && cx < Number(wb[2]) && cy > 0 && cy < Number(wb[3]))) return false;
+        if (!(cx > 0 && cx < Number(wb[2]) && cy > 0 && cy < Number(wb[3]))) return { vis: false, dehydrated: false };
         have = true;
-      } catch (e) { return false; }
+      } catch (e) { return { vis: false, dehydrated: false }; }
     }
     try { v = v.superview(); } catch (e) { v = null; }
   }
-  if (!have) return false;
+  if (!have) return { vis: false, dehydrated: false };
   let hv = null;
-  try { hv = w.call("hitTest:withEvent:", [cx, cy], null); } catch (e) { return true; }
+  try { hv = w.call("hitTest:withEvent:", [cx, cy], null); } catch (e) { return { vis: true, dehydrated: false }; }
   const ch = hashOf(card);
   let k = 0;
   while (hv && k++ < 12) {
-    try { if (hashOf(hv) === ch) return true; } catch (e) {}
+    try { if (hashOf(hv) === ch) return { vis: true, dehydrated: false }; } catch (e) {}
     try { hv = hv.superview(); } catch (e) { hv = null; }
   }
-  return false;
+  // the card came back from the background as a "dehydrated" snapshot - a plain image the system takes and never
+  // hit-tests to the card. With another card a real one the switcher is there; this card just cannot be trusted
+  try {
+    const layout = layoutOfView(card);
+    const ids = idsOfLayout(layout);
+    if (ids.bundle && ids.bundle === np) return { vis: false, dehydrated: false };
+    const c = card.call("contentView");
+    let ck = 0;
+    while (c && ck++ < 3) {
+      const name = classOf(c);
+      if (/Dehydrat|Snapshot/i.test(name) && !/Container|Item/i.test(name)) return { vis: false, dehydrated: true };
+      try { c = c.superview(); } catch (e) { c = null; }
+    }
+  } catch (e) {}
+  return { vis: false, dehydrated: false };
 }
 // Show the button while a card is on the screen; hide it otherwise. Called from the tick and after card events.
 function refreshVisibility(optimistic) {
   if (!st.active) return;
-  let vis = false;
+  const np = nowPlayingCached();
+  let vis = false, dehydrated = false, sawCard = false;
   for (const h in st.cardObj) {
-    let ok = false;
-    try { ok = cardVisible(st.cardObj[h]); } catch (e) {}
-    if (ok) { vis = true; break; }
+    sawCard = true;
+    let res = { vis: false, dehydrated: false };
+    try { res = cardVisible(st.cardObj[h], np); } catch (e) {}
+    if (res.vis) { vis = true; break; }
+    if (res.dehydrated) dehydrated = true;
     try { if (!st.cardObj[h].window()) { delete st.cardObj[h]; delete st.cardInfo[h]; } } catch (e) {}
   }
+  if (!vis && dehydrated && !sawCard) vis = true;
   if (!vis && optimistic && st.button) vis = true;      // a card just came in: show now, the tick hides it if it is not there
   if (vis) {
     if (st.switcherOpen || !st.button) return;
@@ -680,6 +698,12 @@ function handleTouch(win, event) {
       if (!onButton) {
         try { const hi = hitInfo(win, event, x, y); onButton = hi.button; card = hi.card; } catch (e) {}
       }
+      if (onButton && !st.switcherOpen) {
+        // the button is on the screen even though its switcher seemed gone: the check was wrong, show it again
+        st.switcherOpen = true; st.buttonShown = true;
+        try { if (st.button) st.button.setHidden_(false); if (st.backdrop) st.backdrop.setHidden_(false); } catch (e) {}
+        calog("Close touched where it was thought hidden - shown again");
+      }
       st.touch = { x: x, y: y, card: card, onButton: onButton };
       continue;
     }
@@ -701,7 +725,7 @@ function handleTouch(win, event) {
 function installTouchHook() {
   installHook("UIWindow", "sendEvent:", (self, orig, event) => {
     orig(event);
-    if (!st.active || !st.switcherOpen) return;     // the switcher is not there: no call into SpringBoard at all
+    if (!st.active) return;
     try { handleTouch(self, event); } catch (e) { cawarn("sendEvent: " + e); }
   });
   // the button's own tap: UIKit sends touchesEnded: to the control that was touched (a UIControl method, called
@@ -819,26 +843,11 @@ function installSuggestionHooks() {
   installHook(name, "viewWillAppear:", (self, orig, animated) => { orig(animated); if (st.active) hide(self); });
   installHook(name, "viewDidLoad", (self, orig) => { orig(); if (st.active) hide(self); });
 }
-function narrowScreen() {
-  try {
-    const s = cls("UIScreen").mainScreen();
-    const nb = s.nativeBounds();
-    return !!(nb && nb.length >= 4 && Number(nb[2]) <= 750);
-  } catch (e) { return false; }
-}
 function installSettingsHooks() {
   const name = "SBAppSwitcherSettings";
   if (!cls(name)) return;
-  installHook(name, "deckSwitcherPageScale", (self, orig) => {
-    const v = Number(orig());
-    if (!st.active || !prefBool("shrinkCards", true) || !Number.isFinite(v)) return v;
-    return v * (narrowScreen() ? 0.87 : 0.97);
-  });
-  installHook(name, "spacingBetweenLeadingEdgeAndIcon", (self, orig) => {
-    const v = Number(orig());
-    if (!st.active || !prefBool("shrinkCards", true) || !Number.isFinite(v)) return v;
-    return v + 30;
-  });
+  // the switcher's own card size: left alone (the original tweak's small cards were for its own lock badges; on the
+  // newer systems a changed deck scale lays the cards out by hand on every frame of the animation)
 }
 
 // ------------------------------------------------------------------ the tick: is the switcher still on the screen?

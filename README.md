@@ -85,7 +85,7 @@ The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDe
 
 ## CloseAll (closes every app of the app switcher), ported too
 
-The jailbreak tweak **CloseAll 1.1.0** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
+The jailbreak tweak **CloseAll 1.1.1** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
 `src/closeall.js` + `src/closeall.json`.
 
 * **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the window
@@ -94,8 +94,10 @@ The jailbreak tweak **CloseAll 1.1.0** by ETHN (`com.nahtedetihw.closeall`, iOS 
   button is shown and hidden by the script itself.
 * **When it shows.** Once a second, and after a card appears: a card container must be in a window, its ancestors
   not hidden nor faded, its frame on the display, and what `-hitTest:withEvent:` finds at its middle must be the
-  card itself (nothing above it: home screen, an app). That is also the switch for the touch hook: while the
-  switcher is not on screen the `-sendEvent:` hook makes no call into SpringBoard at all.
+  card itself (nothing above it: home screen, an app). A card the system shows as a plain "dehydrated" snapshot
+  (an app that sat in the background) is not hit-tested to the card; another card that is a real one decides. The
+  touch hook (`-sendEvent:`) is cheap whatever it does — see the hooks below — and a touch on the button's rect
+  while the switcher was thought hidden shows the button again ("Close touched where it was thought hidden").
 * **Close.** A tap is caught two ways: `UIControl -touchesEnded:withEvent:` on the button itself (UIKit sends it
   the touches of the control that was tapped — rare in SpringBoard), and, while a card is on screen, the touch's
   start and end in `-[UIWindow sendEvent:]` being on the button's rectangle or its hit-test. It closes every app of
@@ -107,8 +109,11 @@ The jailbreak tweak **CloseAll 1.1.0** by ETHN (`com.nahtedetihw.closeall`, iOS 
   circle with `lock.fill` above its top left) and the app is kept by Close. The app playing now
   (`SBMediaController`) is kept too. The locked apps are remembered between resprings in SpringBoard's own user
   defaults (`com.urzex.closeall.locks`); the `resetLocks` setting clears them.
-* **Suggestions** (`SBSwitcherAppSuggestionViewController`) are hidden, and the switcher's cards are made smaller
-  (`SBAppSwitcherSettings -deckSwitcherPageScale` × 0.97, 0.87 on a 320 pt wide screen, and +30 pt of spacing).
+* **Suggestions** (`SBSwitcherAppSuggestionViewController`) are hidden. The switcher's own card size is left alone
+  since 1.1.1: `SBAppSwitcherSettings -deckSwitcherPageScale` / `-spacingBetweenLeadingEdgeAndIcon` were the
+  original's small cards for its lock badges, but on the newer systems the switcher lays its cards out by hand on
+  every frame of the animation, and a changed scale makes that hand layout run the whole time (the `shrinkCards`
+  setting stays in the manifest but no longer hooks anything).
 * **Cheap hooks — why it lagged.** Each hook call is a fault in SpringBoard's main thread that waits for jinsb to
   answer, and each message through the bridge costs SpringBoard's main thread a turn. So: no `views()` (that walks
   every view of every window through the bridge — seconds, it froze the switcher mid-animation in 1.0.0); a card

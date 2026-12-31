@@ -370,6 +370,7 @@ try {
   // ---- the hooks are all in where the classes of iOS 27 are
   P(has("SBFluidSwitcherItemContainer", "didMoveToWindow"), "no SBFluidSwitcherItemContainer -didMoveToWindow hook");
   P(!has("SBFluidSwitcherItemContainer", "layoutSubviews"), "SBFluidSwitcherItemContainer -layoutSubviews is hooked (called every frame, it made the switcher crawl)");
+  P(!has("SBAppSwitcherSettings", "deckSwitcherPageScale"), "deckSwitcherPageScale is hooked again (the cards' own size is left alone)");
   P(has("UIWindow", "sendEvent:"), "no UIWindow -sendEvent: hook");
   P(has("UIControl", "touchesEnded:withEvent:"), "no UIControl -touchesEnded:withEvent: hook");
   P(has("SBMainSwitcherControllerCoordinator", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:"), "no coordinator transitionDidBegin hook");
@@ -378,8 +379,7 @@ try {
   P(has("SBMainSwitcherViewController", "viewWillDisappear:"), "no SBMainSwitcherViewController -viewWillDisappear: hook");
   P(has("SBSwitcherAppSuggestionViewController", "viewWillAppear:"), "no suggestion viewWillAppear hook");
   P(has("SBSwitcherAppSuggestionViewController", "viewDidLoad"), "no suggestion viewDidLoad hook");
-  P(has("SBAppSwitcherSettings", "deckSwitcherPageScale"), "no deckSwitcherPageScale hook");
-  P(has("SBAppSwitcherSettings", "spacingBetweenLeadingEdgeAndIcon"), "no spacing hook");
+  P(!has("SBAppSwitcherSettings", "spacingBetweenLeadingEdgeAndIcon"), "spacingBetweenLeadingEdgeAndIcon is hooked again");
   P(startLineLogged(), "the start line was not logged");
 
   // ---- the three apps of the switcher
@@ -439,14 +439,6 @@ try {
   callHook("SBSwitcherAppSuggestionViewController", "viewWillAppear:", wrap(SUGGEST), false);
   P(SUGGEST_VIEW.hidden === true, "the suggestions were not hidden");
 
-  // ---- the cards are made smaller (wide screen: 0.97; the spacing + 30)
-  const scaleHook = hookFn("SBAppSwitcherSettings", "deckSwitcherPageScale");
-  const spaceHook = hookFn("SBAppSwitcherSettings", "spacingBetweenLeadingEdgeAndIcon");
-  const scaled = scaleHook(wrap(rec("SBAppSwitcherSettings")), () => 0.9);
-  P(Math.abs(scaled - 0.9 * 0.97) < 1e-9, "deckSwitcherPageScale is not the original's * 0.97: " + scaled);
-  const spaced = spaceHook(wrap(rec("SBAppSwitcherSettings")), () => 10);
-  P(Math.abs(spaced - 40) < 1e-9, "spacingBetweenLeadingEdgeAndIcon is not the original's + 30: " + spaced);
-
   // ---- a new title in the settings
   PREFS.buttonTitle = "Закрыть";
   prefsChanged();
@@ -459,8 +451,6 @@ try {
   P(!viewWithTag(SCREEN, BUTTON) && !viewWithTag(SCREEN, BACKDROP), "the switch off left the button on the switcher");
   P(!viewWithTag(cardWeather, BADGE) && !viewWithTag(cardMusic, BADGE), "the switch off left lock badges on the cards");
   P(SUGGEST_VIEW.hidden === false, "the switch off did not put the suggestions back");
-  P(Math.abs(scaleHook(wrap(rec("SBAppSwitcherSettings")), () => 0.9) - 0.9) < 1e-9, "the scale hook is not the original's when switched off");
-  P(Math.abs(spaceHook(wrap(rec("SBAppSwitcherSettings")), () => 10) - 10) < 1e-9, "the spacing hook is not the original's when switched off");
   sendTouch(350, 81, 350, 81); runTimers();
   P(DELETED.length === 1, "a tap closed an app while the tweak was switched off");
 
