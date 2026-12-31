@@ -66,8 +66,19 @@ const ARITY = {
 };
 function arity_of(name) {
   if (name in ARITY) return ARITY[name];
+  // the "_" form of a selector: addAnimation_forKey_ is addAnimation:forKey: (Script.m turns the last
+  // underscore into ":" and n - 1 of the others too) - so count its underscores, not its colons
+  if (name.slice(-1) === "_" && name.indexOf(":") < 0) {
+    let n = 0; for (let i = 0; i < name.length; i++) if (name[i] === "_") n++;
+    return n;
+  }
   let n = 0; for (let i = 0; i < name.length; i++) if (name[i] === ":") n++;
-  return (name.slice(-1) === "_" && n === 0) ? 1 : n;      // setFoo_ (the "_" form) takes one argument
+  return n;
+}
+// the selector as the object would spell it: addAnimation_forKey_ -> addAnimation:forKey:, setFrame_ -> setFrame:
+function plain_sel(name) {
+  if (name.slice(-1) === "_" && name.indexOf(":") < 0) return name.slice(0, -1).replace(/_/g, ":") + ":";
+  return name;
 }
 function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
