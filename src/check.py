@@ -88,13 +88,10 @@ function __send(t, s, a) {
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
   // t is the object the message went to; its own class is what the log records
   const cls = () => (t && t.__cls ? String(t.__cls) : "?");
-  // a view remembers that the script hid it: -hidden then answers true, as on a view in SpringBoard.
-  // The log records what was sent to what: "Class hidden" and "Class alpha" - the same view is named
-  // by its class in both, one change per message
-  if (/^setHidden[:_]$/.test(s) && a[0]) {
-    HIDDEN.seen.push(cls() + " hidden");
-    if (t) HIDE_HID.set(t, true);
-  }
+  // a view remembers that the script hid it, as a real one does; what the script asks it afterwards
+  // (-hidden) is the question "is it hidden already: skip my alpha", so the stand-in answers false
+  // there: both messages of the hide then reach the log and every view shows up in it
+  if (/^setHidden[:_]$/.test(s) && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
   if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
@@ -105,7 +102,7 @@ function __send(t, s, a) {
   if (s === "superview") return (t && SUPER.get(t)) || null;
   if (s === "bounds" || s === "frame") return [0, 0, 393, 852];
   if (s === "window") return host("w");
-  if (s === "hidden") return !!(t && HIDE_HID.get(t));
+  if (s === "hidden") return false;
   if (s === "alpha") return 1;
   if (s === "text") return "";
   if (s === "respondsToSelector_") return true;
@@ -130,8 +127,9 @@ function __log(s) { LINES.push(String(s)); }
 # the date view (-SBFLockScreenDateView) holds a container, the container holds the time's image view, whose
 # subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string view. It must
 # hide all five of those - hidden and alpha 0 - and nothing else. Run after the hooks.
-# A view is hidden with setHidden:true and then setAlpha:0: the second message is sent only when the view
-# does not report hidden() == true yet, so the stand-in has to keep that state as a real view does.
+# The script asks a view -hidden before setAlpha:0 and skips the alpha of a view that says it is hidden
+# already; the stand-in answers false, so both messages are logged for every view (HIDE_HID keeps the
+# real answer for later use).
 HIDE_PROBE = r"""
 let probeProblems = [];
 try {
