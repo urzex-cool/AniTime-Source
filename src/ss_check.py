@@ -80,7 +80,14 @@ class StandView {
   }
 }
 class PresenterView extends StandView {
-  constructor(bid) { super([0, 0, 0, 0]); this.bid = bid; this.presentationView = () => this; }
+  constructor(bid) { super([0, 0, 0, 0]); this.bid = bid; }
+}
+class StandPresenter {
+  constructor(sid, bid) { this.sid = sid; this.bid = bid; this.active = false; this.dead = false; }
+  activate() { this.active = true; return this; }
+  deactivate() { this.active = false; return this; }
+  invalidate() { this.dead = true; return this; }
+  presentationView() { if (!this.view) this.view = new PresenterView(this.bid); return this.view; }
 }
 function sceneFor(bid) {
   if (!APPS[bid]) return null;
@@ -88,16 +95,7 @@ function sceneFor(bid) {
     SCENES[bid] = {
       identifier: () => "scene." + bid,
       uiPresentationManager: () => ({
-        createPresenterWithIdentifier_: (sid) => {
-          const p = {
-            sid: sid, active: false, dead: false,
-            activate() { this.active = true; return this; },
-            deactivate() { this.active = false; return this; },
-            invalidate() { this.dead = true; return this; },
-            presentationView: () => new PresenterView(bid)
-          };
-          PRESENTERS.push(p); return p;
-        }
+        createPresenterWithIdentifier_: (sid) => { const p = new StandPresenter(sid, bid); PRESENTERS.push(p); return p; }
       })
     };
   }
