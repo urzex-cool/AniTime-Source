@@ -102,6 +102,9 @@ function host(cls, subs, superview) {
 function __send(t, s, a) {
   const want = arity_of(s);
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
+  // the selector in its one spelling: the script sends a call either as "setFrame:" or as "setFrame_"
+  // (Script.m makes the last underscore a colon and the others too), so both reach the same entry here
+  s = plain_sel(s);
   // t is the object the message went to; its own class is what the log records
   const cls = () => (t && t.__cls ? String(t.__cls) : "?");
   // a view remembers that the script hid it, as a real one does; what the script asks it afterwards
@@ -128,7 +131,7 @@ function __send(t, s, a) {
   if (s === "superview") return (t && SUPER.get(t)) || null;
   // the frame of a view in the stand-in: the probe's time block sits high in the container (0,120 300x92)
   if (s === "bounds" || s === "frame") return (t && FRAMES.has(t)) ? FRAMES.get(t) : [0, 0, 393, 852];
-  if (s === "setFrame_") { if (t) FRAMES.set(t, a[0]); return host(s); }
+  if (s === "setFrame:") { if (t) FRAMES.set(t, a[0]); return host(s); }
   if (s === "window") return host("w");
   if (s === "hidden") return false;
   if (s === "alpha") return 1;
