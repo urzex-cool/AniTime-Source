@@ -26,9 +26,12 @@ def main():
               "static": {k: (sprites[k].get("still") or sprites[k]["gifs"]) for k in names}}
     literal = json.dumps(wanted, separators=(",", ":"))
     template = open(os.path.join(HERE, "tweak.template.js"), encoding="utf-8").read()
-    if MARK not in template:
-        sys.exit("make_payload: the %s marker is missing in the template" % MARK)
-    out = template.replace(MARK, literal, 1)
+    line = "const SPRITE_DATA = " + MARK + ";"
+    if line not in template:
+        sys.exit("make_payload: the line %r is missing in the template" % line)
+    out = template.replace(line, "const SPRITE_DATA = " + literal + ";", 1)
+    if MARK in out:
+        sys.exit("make_payload: the %s marker is still in the script after the replacement" % MARK)
     open(os.path.join(HERE, "tweak.js"), "w", encoding="utf-8").write(out)
     print("make_payload: %d sprites -> src/tweak.js (%d bytes)" % (len(names), len(out)))
 

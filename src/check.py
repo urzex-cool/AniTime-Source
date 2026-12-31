@@ -87,7 +87,10 @@ def main():
     built = os.path.join(HERE, "tweak.js")
     templ = os.path.join(HERE, "tweak.template.js")
     script = open(built if os.path.exists(built) else templ, encoding="utf-8").read()
-    is_template = "@@PAYLOAD@@" in script
+    is_template = not os.path.exists(built)
+    if not is_template:
+        # the built script must be the template with the sprites in it: no marker left anywhere
+        check("@@PAYLOAD@@" not in script, "src/tweak.js: the payload marker is gone (the sprites are in)")
 
     # ---- the source this folder would publish
     pkg = json.load(open(os.path.join(HERE, "package.json"), encoding="utf-8"))

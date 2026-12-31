@@ -21,7 +21,7 @@
 const CLOCK_TAG = 4242421;                      // a tag of our own, to find the clock view again
 
 // The sprites: the original GIFs of the AniTime package as the two ports carry them (AniTime6, LSClock),
-// as data: URIs. src/make_payload.py puts them in place of the @@PAYLOAD@@ marker below: gifs["0"]..["9"],
+// as data: URIs. src/make_payload.py puts them in place of the PAYLOAD marker in the next line: gifs["0"]..["9"],
 // ["colon"], ["dot"] are the animated GIFs, "static" the still first frame of each.
 const SPRITE_DATA = @@PAYLOAD@@;
 
