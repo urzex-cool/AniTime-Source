@@ -27,9 +27,9 @@
 // script made a new clock on every layout - the "doubled clocks" - and hid its own clocks as if they were another
 // run's.
 //
-// The sprites are animated here, frame by frame: one timer (animTick) puts the next GIF frame of every playing
-// sprite into its view with -setImage:, the same message that puts the still first frame there. (A UIImageView's
-// own animationImages / -startAnimating did not play on the lock screen: the digits stayed on frame one.)
+// The sprites are animated here, frame by frame: each frame of the digit's GIF is a still of its own, put
+// into the sprite view by -setImage: (the same message that puts the first frame there) after the delay the
+// GIF gives that frame. A UIImageView's own animationImages / -startAnimating did not play on the lock screen.
 //
 // Nothing is stored on SpringBoard's own views with setValue:forKey: - a key that is not a property of the
 // view is no good there. What the script knows about a view it keeps here, in JavaScript.
@@ -39,13 +39,13 @@
 
 const CLOCK_TAG = 4242421;                      // a tag of our own, to find the clock view again
 
-// The sprites: the original GIFs of the AniTime package as the two ports carry them (AniTime6, LSClock),
-// as data: URIs. src/make_payload.py puts them in place of the PAYLOAD marker in the next line: gifs["0"]..["9"],
-// ["colon"], ["dot"] are the animated GIFs, "static" the still first frame of each.
+// The sprites: the original GIFs of the AniTime package as the two ports carry them (AniTime6, LSClock), cut
+// into their frames. src/make_payload.py puts them in place of the PAYLOAD marker in the next line:
+// frames["0"]..["9"], ["colon"], ["dot"] = { f: [a data: URI of each frame, in order], d: [its delay, ms] }.
 const SPRITE_DATA = @@PAYLOAD@@;
 
 function loadSprites() {
-  return { gifs: SPRITE_DATA.gifs, "static": SPRITE_DATA["static"] };
+  return { frames: SPRITE_DATA.frames };
 }
 
 // A UIImage in SpringBoard from a data: URI of a GIF: the base64 bytes are the argument of
@@ -92,10 +92,10 @@ function use24h() { return String(pref("timeFormat") || "24-Hour") === "24-Hour"
 // ---------------------------------------------------------------- the clock
 // clocks: one entry for each lock screen date view seen. Its view holds four digit image views and the
 // colon, placed in the container's own coordinates - no screen coordinates anywhere, so a rotation, a second
-// display or another device need no case of its own. The GIF frames of each digit are stepped by one timer
-// (animateSprite, animTick).
+// display or another device need no case of its own. The GIF frames of each digit are stepped one after
+// another by the script itself (animateSprite, playSprite).
 let clocks = [];
-// The sprite views that are playing frames: view id -> { id, view, key, frames, step, idx, next }
+// The sprite views that are playing frames: view id -> { id, view, key, frames, delays, at, stopped }
 let steppers = new Map();
 // What the clock still has to be given, a sprite at a time (see pumpSprites): decoding a GIF costs SpringBoard's
 // main thread, and ten of them in one step is what the watchdog kills SpringBoard for.
@@ -107,16 +107,17 @@ function setSprite(v, index) {
   // digit: the GIF of that girl; colon: colon.gif; "dot": dot.gif (not placed, the package has it)
   const wanted = index === "colon" || index === "dot" ? index : String(index);
   const all = loadSprites();
-  const still = all["static"][wanted];
+  const clip = all.frames[wanted];
+  const still = clip && clip.f && clip.f[0];
   if (!still) return;
   const id = idOf(v);
   const running = id ? steppers.get(id) : null;
   // the frames of this very sprite are already going: nothing to do (a minute's re-queue of an unchanged digit)
-  if (running && running.key === wanted && !staticMode()) return;
+  if (running && running.key === wanted && !running.stopped && !staticMode()) return;
   // the still frame of the new digit, at once; Static mode keeps it
   const image = imageFromURI(still);
   if (image) v.setImage_(image);
-  if (staticMode()) { if (id) steppers.delete(id); return; }
+  if (staticMode()) { if (running) { running.stopped = true; steppers.delete(id); } return; }
   animateSprite(v, wanted);
 }
 
@@ -190,70 +191,55 @@ function makeClock(host) {
   };
 }
 
-// The frames of a GIF sprite: an animated UIImage holds them (UIImage.images) and its loop time (UIImage.duration).
-// A JS array or an NSArray comes back from the bridge; both are read here.
+// The frames of a sprite, as src/make_payload.py cut them out of the GIF: each frame is a GIF of its own (a
+// data: URI) with its own delay, so the script never asks SpringBoard for the frames of an animated UIImage -
+// the still frames it puts into its views with -setImage: are made by imageFromURI, the very call that works.
 let frameCache = {};
-function framesOf(arr) {
-  const out = [];
-  if (!arr) return out;
-  try {
-    const n = Number(arr.length);
-    if (isFinite(n) && n > 0) { for (let i = 0; i < n; i++) out.push(arr[i]); return out; }
-  } catch (e) {}
-  try {
-    const n = Number(arr.count());
-    if (isFinite(n) && n > 0) { for (let i = 0; i < n; i++) out.push(arr.objectAtIndex_(i)); }
-  } catch (e) {}
-  return out;
-}
-function gifFrames(index) {
+function spriteFrames(index) {
   if (frameCache[index] !== undefined) return frameCache[index];
   let result = null;
   try {
-    const gif = SPRITE_DATA.gifs && SPRITE_DATA.gifs[index];
-    if (gif) {
-      const source = cls("UIImage").call("imageWithData:", dataFromBase64(gif.slice(gif.indexOf(",") + 1)));
-      if (source) {
-        let duration = 0;
-        try { duration = Number(source.call("duration")) || 0; } catch (e) {}
-        let arr = null;
-        try { arr = source.call("images"); } catch (e) {}
-        const frames = framesOf(arr);
-        // a GIF whose loop time did not come through: 50 ms a frame, the usual GIF step
-        if (!(duration > 0) && frames.length > 1) duration = frames.length * 0.05;
-        if (frames.length > 1 && duration > 0) result = { frames: frames, duration: duration };
-        log("AniTime: sprite " + index + ": " + frames.length + " frame(s), " + duration.toFixed(2) + " s a loop");
+    const all = SPRITE_DATA.frames && SPRITE_DATA.frames[index];
+    if (all && all.f && all.f.length) {
+      const delays = [];
+      let total = 0;
+      for (let i = 0; i < all.f.length; i++) {
+        // a GIF's delay is in milliseconds and may be 0: 20 ms is the least a timer gives (jinsb's after)
+        const ms = Number(all.d && all.d[i]);
+        const sec = Math.max(ms > 0 ? ms : 100, 20) / 1000;
+        delays.push(sec);
+        total += sec;
       }
+      result = { frames: all.f, delays: delays };
+      log("AniTime: sprite " + index + ": " + all.f.length + " frame(s), " + total.toFixed(2) + " s a loop");
+    } else {
+      log("AniTime: sprite " + index + ": no frames");
     }
   } catch (e) { log("AniTime: frames " + index + ": " + e); }
   frameCache[index] = result;
   return result;
 }
-// The sprite is stepped here: animTick puts the next GIF frame into its view with -setImage:, the same message
-// that puts the still frame there (a UIImageView's own animationImages / -startAnimating did not play on the
-// lock screen: the digits stayed on frame one). One timer steps every sprite that is playing; a sprite whose
-// next frame is not due yet costs nothing, and a frame is one small message to SpringBoard.
+// A sprite is played here, frame by frame: each frame's own GIF goes into the view by -setImage_ (the same
+// message the still frame goes in by) and the next frame is queued with after() for that frame's delay. A
+// UIImageView's own animationImages / -startAnimating did not play on the lock screen, so the stepping is ours.
 let animLogged = {};
-function animTick() {
-  if (steppers.size === 0 || staticMode()) return;
-  const now = Date.now();
-  steppers.forEach(function (a) {
-    if (!a || now < a.next) return;
-    try { a.view.setImage_(a.frames[a.idx]); } catch (e) { steppers.delete(a.id); return; }
-    a.idx = a.idx + 1 >= a.frames.length ? 0 : a.idx + 1;
-    a.next = now + a.step * 1000;
-  });
-}
-let animTimer = null;
-function startAnimTicker() {
-  if (animTimer === null) animTimer = every(0.03, () => { try { animTick(); } catch (e) { log("AniTime: frames: " + e); } });
+function playSprite(a) {
+  if (!a || a.stopped) return;
+  if (staticMode()) { a.stopped = true; return; }
+  const i = a.at;
+  a.at = i + 1 >= a.frames.length ? 0 : i + 1;
+  try {
+    const image = imageFromURI(a.frames[i]);       // made once, then kept (imageCache)
+    if (image) a.view.setImage_(image);
+  } catch (e) { log("AniTime: frame " + a.key + ": " + e); a.stopped = true; return; }
+  after(a.delays[i], () => playSprite(a));
 }
 // The lock screen is gone (or the clock was dropped): its views are no longer on screen, so their frames stop.
 function stopSprites(c) {
   if (!c) return;
   try {
-    for (let i = 0; i < 4; i++) if (c.slots && c.slots[i]) steppers.delete(idOf(c.slots[i]));
-    if (c.colon) steppers.delete(idOf(c.colon));
+    for (let i = 0; i < 4; i++) if (c.slots && c.slots[i]) { const a = steppers.get(idOf(c.slots[i])); if (a) { a.stopped = true; steppers.delete(a.id); } }
+    if (c.colon) { const a = steppers.get(idOf(c.colon)); if (a) { a.stopped = true; steppers.delete(a.id); } }
   } catch (e) {}
 }
 function animateSprite(v, index) {
@@ -261,20 +247,19 @@ function animateSprite(v, index) {
   const key = index === "colon" || index === "dot" ? index : String(index);
   const id = idOf(v);
   if (!id) return;
-  try {
-    const clip = gifFrames(key);
-    if (!clip || !clip.frames || clip.frames.length < 2) return;
-    const have = steppers.get(id);
-    if (have && have.key === key) { have.view = v; return; }      // already stepping this digit
-    // a frame every clip.duration / frames.length, the GIF's own timing; kept in a sane range
-    const step = Math.min(Math.max(clip.duration / clip.frames.length, 0.02), 1.0);
-    steppers.set(id, { id: id, view: v, key: key, frames: clip.frames, step: step, idx: 0, next: Date.now() + step * 1000 });
-    if (!animLogged[key]) {
-      animLogged[key] = true;
-      log("AniTime: animation " + key + ": " + clip.frames.length + " f, " + clip.duration.toFixed(2) + " s, " + step.toFixed(3) + " s a frame");
-    }
-    startAnimTicker();
-  } catch (e) { log("AniTime: animation " + key + ": " + e); }
+  const clip = spriteFrames(key);
+  if (!clip || !clip.frames || clip.frames.length < 2) return;
+  const have = steppers.get(id);
+  if (have && have.key === key && !have.stopped) { have.view = v; return; }    // already playing this digit
+  if (have) have.stopped = true;
+  const a = { id: id, view: v, key: key, frames: clip.frames, delays: clip.delays, at: 1, stopped: false };
+  steppers.set(id, a);
+  // frame 0 (the still) is on the view already: the next frame comes after its delay
+  after(clip.delays[0], () => playSprite(a));
+  if (!animLogged[key]) {
+    animLogged[key] = true;
+    log("AniTime: animation " + key + ": " + clip.frames.length + " frame(s), " + clip.delays[0].toFixed(3) + " s the first, " + (clip.delays.length > 1 ? clip.delays[1].toFixed(3) : "-") + " s the next");
+  }
 }
 
 function updateClock(c, animate) {
@@ -729,7 +714,7 @@ hook("SBFLockScreenDateViewController", "viewDidLayoutSubviews", (self, orig) =>
 });
 
 // ---------------------------------------------------------------- the minute timer
-// A clock whose minute changed is updated; the GIFs in the sprite views animate by themselves while the lock
+// A clock whose minute changed is updated; each sprite plays its own frames (playSprite) while the lock
 // screen is up. Static mode: the digits change, the sprites are not animated (updateClock decides).
 every(1, () => {
   for (let i = 0; i < clocks.length; i++) {

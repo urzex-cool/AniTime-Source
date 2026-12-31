@@ -37,9 +37,8 @@ STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
 const HOSTS = [];                                // the stand-in objects, so a probe can hand the script real views
 const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
-// how many times a GIF frame (not the still image) was put into a sprite view by the script's frame ticker
-const ANIMATED = { shown: 0 };
-const FRAME_OBJS = new WeakSet();                // the frames -images gives, told apart from a still image
+// the images each view has been given: a view that got more than one, one after another, is being animated
+const GIVEN = new Map();
 // the hidden changes the script made, as [class, which] where which is "hidden" or "alpha" (it must hide the stock date)
 const HIDDEN = { seen: [] };
 // the objects of the view tree a probe builds: each host keeps its subviews and superview in these maps,
@@ -116,7 +115,7 @@ function __send(t, s, a) {
   // (the selector was put into its ":" spelling above, so one branch serves both spellings)
   if (s === "setHidden:" && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
   if (s === "setAlpha:" && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
-  if (s === "setImage:" && a[0]) { IMAGES.set++; if (FRAME_OBJS.has(a[0])) ANIMATED.shown++; }
+  if (s === "setImage:" && a[0]) { IMAGES.set++; let seen = GIVEN.get(t); if (!seen) GIVEN.set(t, seen = new Set()); seen.add(a[0]); }
   if (s === "removeAllAnimations") { if (t) ANIMS.set(t, {}); return host(s); }
   if (s === "objectAtIndex:") return host("frame");
   if (s === "hash") return idFor(t);               // one number per object, as -[NSObject hash] gives a view
@@ -129,7 +128,7 @@ function __send(t, s, a) {
   if (s === "layer") return t || host("layer");     // the layer of a view is the view itself here: one animation table
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
   if (s === "duration") return 0.5;
-  if (s === "images") { const fr = [host("f1"), host("f2"), host("f3")]; for (const f of fr) FRAME_OBJS.add(f); return fr; }
+  if (s === "images") return [host("f1"), host("f2"), host("f3")];
   // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
   // superview the probe gave the object, its class through the getter above, a frame, a window
   if (s === "class") return cls();
@@ -236,20 +235,17 @@ def dry_run(node, script, prefs, probe=None):
 ;
 if (HOOKS.length < 3) throw new Error("no hooks were registered");
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
-// the script's timers, drained: a timer that queues another one (the sprite queue, 30 ms apart) is run in the
-// next pass, until nothing is left to run; a timer that repeats (every()) stays in the list for every pass.
-// The clock of the run is the dry run's own: it goes forward 100 ms a pass, so the sprite frame ticker finds
-// its next frame due. A bound keeps a script that re-queues for ever from hanging
-let __dryNow = 1000000;
-Date.now = () => __dryNow;
+// the script's timers, drained: a timer that queues another one (the sprite queue, 30 ms apart; a sprite's
+// next frame) is run in the next pass, until nothing is left to run; a bound keeps a script that re-queues
+// for ever from hanging
 for (let pass = 0; pass < 64; pass++) {
-  __dryNow += 100;
   const run = TIMERS.splice(0, TIMERS.length);
   if (!run.length) break;
-  for (const [t, f, rep] of run) { f(); if (rep) TIMERS.push([t, f, rep]); }
+  for (const [t, f] of run) f();
 }
 """ + (probe or "") + r"""
-process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, shown: ANIMATED.shown, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
+let animatedViews = 0; for (const seen of GIVEN.values()) if (seen.size > 1) animatedViews++;
+process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, animated: animatedViews, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
 """
     tmp = os.path.join(ROOT, "src", ".dryrun.js")
     open(tmp, "w", encoding="utf-8").write(code)
@@ -294,23 +290,29 @@ def main():
     else:
         check(m is not None, "SPRITE_DATA is a constant of its own")
         sp = json.loads(m.group(1))
-        gifs, stills = sp.get("gifs", {}), sp.get("static", {})
-        check(isinstance(gifs, dict) and isinstance(stills, dict), "sprites: gifs and static are objects")
+        frames = sp.get("frames", {})
+        check(isinstance(frames, dict), "sprites: frames is an object")
         names = [str(i) for i in range(10)] + ["colon", "dot"]
-        check(all(k in gifs for k in names), "sprites: 0-9, colon, dot")
+        check(all(k in frames for k in names), "sprites: 0-9, colon, dot")
+        def gif_ok(uri):
+            if not (isinstance(uri, str) and uri.startswith("data:image/gif;base64,")): return 0
+            try: raw = base64.b64decode(uri.split(",", 1)[1], validate=True)
+            except Exception: return 0
+            # a GIF starts with "GIF87a"/"GIF89a" and ends with the trailer byte 0x3b
+            return len(raw) if raw[:6] in (b"GIF87a", b"GIF89a") and raw[-1:] == b"\x3b" else 0
         for k in names:
-            for label, uri in (("gifs", gifs.get(k, "")), ("static", stills.get(k, ""))):
-                raw = b""
-                ok = isinstance(uri, str) and uri.startswith("data:image/gif;base64,")
-                if ok:
-                    try: raw = base64.b64decode(uri.split(",", 1)[1], validate=True)
-                    except Exception: ok = False
-                # a GIF starts with "GIF87a"/"GIF89a" and ends with the trailer byte 0x3b
-                ok = ok and raw[:6] in (b"GIF87a", b"GIF89a") and raw[-1:] == b"\x3b"
-                check(ok, "sprite %s %s: a GIF of %d bytes" % (k, label, len(raw)))
+            ent = frames.get(k) or {}
+            fr = ent.get("f") if isinstance(ent, dict) else None
+            dl = ent.get("d") if isinstance(ent, dict) else None
+            ok = isinstance(fr, list) and len(fr) > 0 and isinstance(dl, list) and len(dl) == len(fr) \
+                 and all(isinstance(x, (int, float)) and x > 0 for x in dl)
+            # a digit is the animated part: its GIF has more than one frame
+            if k in "0123456789": ok = ok and len(fr) > 1
+            size = sum(gif_ok(u) for u in (fr or [])) if ok else 0
+            check(ok and size > 0, "sprite %s: %s frame(s), a GIF each (%d bytes)" % (k, len(fr) if isinstance(fr, list) else "?", size))
 
     # the script as the app gets it; for the template, the marker is made harmless
-    runnable = script.replace("@@PAYLOAD@@", '{gifs:{},static:{}}') if is_template else script
+    runnable = script.replace("@@PAYLOAD@@", '{frames:{}}') if is_template else script
 
     # ---- the published folder (when it has been built): the three names carry the same packages
     pages = os.path.join(ROOT, "build", "pages")
@@ -355,9 +357,9 @@ def main():
             # the date label showed, the digits stayed empty because no sprite image was ever made)
             if not is_template:
                 check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
-                # and the frames of the GIFs are put into the sprite views, one after another (the frame ticker)
-                check(res.get("shown", 0) > 0,
-                      "dry run: %d GIF frame(s) were put into the sprite views by the frame ticker" % res.get("shown", 0))
+                # and the frames of the GIFs follow one another in the sprite views (the script's own stepping)
+                check(res.get("animated", 0) > 0,
+                      "dry run: %d sprite view(s) were given one frame after another" % res.get("animated", 0))
             # the hide of the stock date is the probe's line below: the bare hooks get stand-ins for every
             # subview, and what they hide is counted there on a real-looking view tree
             rp = dry_run(node, runnable, base, HIDE_PROBE)

@@ -3,12 +3,12 @@
 #
 # This is the step that cannot be done by hand: the 12 GIFs of the package are fetched from the two
 # public ports that carry them (AniTime6 by physmathdev, LSClock by hidoxd / free-anitime-ios-18.5), and
-# the first frame of each is cut out as a still GIF. Pillow is used when it is installed; without it the
-# Static setting falls back to the animated GIF (see src/make_payload.py).
+# every GIF is cut into its frames (each one a still GIF of its own, with the delay of that frame), which
+# is what the script puts into its views one at a time.
 #
 #   python3 src/fetcher.py
 #
-import json, os, subprocess, sys, urllib.request
+import base64, io, json, os, subprocess, sys, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -43,8 +43,28 @@ def still(gif_path, still_path):
     except Exception as e:
         print("  still of %s: %s" % (os.path.basename(gif_path), e)); return None
 
+def frames(gif_path):
+    """Every frame of the GIF as a still GIF of its own (a data: URI), with the delay of that frame in ms."""
+    try:
+        from PIL import Image
+    except Exception:
+        return None
+    out, delays = [], []
+    try:
+        im = Image.open(gif_path)
+        for i in range(getattr(im, "n_frames", 1)):
+            im.seek(i)
+            ms = im.info.get("duration", 100) or 100
+            buf = io.BytesIO()
+            im.convert("RGBA").save(buf, "GIF")
+            out.append("data:image/gif;base64," + base64.b64encode(buf.getvalue()).decode())
+            delays.append(int(ms))
+    except Exception as e:
+        print("  frames of %s: %s" % (os.path.basename(gif_path), e))
+        return None
+    return {"f": out, "d": delays} if out else None
+
 def uri(path, mime="image/gif"):
-    import base64
     return "data:%s;base64,%s" % (mime, base64.b64encode(open(path, "rb").read()).decode())
 
 def main():
@@ -56,10 +76,13 @@ def main():
         ok = fetch(a6, gif) or fetch(ls, gif)
         if not ok: sys.exit("fetcher: sprite %s could not be fetched" % name)
         st = still(gif, os.path.join(GIFS, name + "_still.gif"))
+        fr = frames(gif)
         entry = {"gifs": uri(gif)}
         if st: entry["still"] = uri(st)
+        if fr: entry["frames"] = fr
         sprites[name] = entry
-        print("  %s: %d bytes%s" % (name, os.path.getsize(gif), " + still" if st else ""))
+        print("  %s: %d bytes%s%s" % (name, os.path.getsize(gif), " + still" if st else "",
+                                       ", %d frame(s)" % len(fr["f"]) if fr else ""))
     json.dump(sprites, open(os.path.join(GIFS, "sprites.json"), "w", encoding="utf-8"))
     # the rest is the repository's own build
     subprocess.run([sys.executable, os.path.join(HERE, "make_payload.py")], check=True)
