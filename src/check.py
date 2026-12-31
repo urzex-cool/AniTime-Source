@@ -150,7 +150,9 @@ function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
 function __after(t, f, rep) { TIMERS.push([t, f, rep]); return () => {}; }
 // after(0, fn) is what the script defers its work to: the dry run runs it when the timer runs, through
-// the same TIMERS list - the ones with t === 0 are the deferred steps.
+// the same TIMERS list - the ones with t === 0 are the deferred steps. The script queues one timer at a
+// time from inside a timer (one sprite per step, see pumpSprites), so the run drains them: each pass runs
+// the timers there are, a pass that queued more runs again, and a run that keeps queueing stops (a loop).
 function __pref(k) { return Object.prototype.hasOwnProperty.call(PREFS, k) ? PREFS[k] : undefined; }
 function __onPrefs(f) {}
 function __onSwitch(f) {}
@@ -219,7 +221,13 @@ def dry_run(node, script, prefs, probe=None):
 ;
 if (HOOKS.length < 3) throw new Error("no hooks were registered");
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
-for (const [t, f] of TIMERS) f();
+// the script's timers, drained: a timer that queues another one (the sprite queue, 30 ms apart) is run in the
+// next pass, until nothing is left to run; a bound keeps a script that re-queues for ever from hanging
+for (let pass = 0; pass < 64; pass++) {
+  const run = TIMERS.splice(0, TIMERS.length);
+  if (!run.length) break;
+  for (const [t, f] of run) f();
+}
 """ + (probe or "") + r"""
 process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
 """

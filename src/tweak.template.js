@@ -91,6 +91,10 @@ function use24h() { return String(pref("timeFormat") || "24-Hour") === "24-Hour"
 // display or another device need no case of its own. The GIF frames of each digit play as a
 // CAKeyframeAnimation on the view's layer (animateSprite), driven by the render server.
 let clocks = [];
+// What the clock still has to be given, a sprite at a time (see pumpSprites): decoding a GIF costs SpringBoard's
+// main thread, and ten of them in one step is what the watchdog kills SpringBoard for.
+let spriteJobs = [];
+let spriteTimer = null;
 
 function setSprite(v, index) {
   if (!v) return;
@@ -108,6 +112,32 @@ function setSprite(v, index) {
   if (v.__sprite !== wanted) animateSprite(v, wanted);
 }
 
+// A sprite is given to its view in the next ticks, one GIF at a time: a UIImage out of a data: URI and its
+// frames for the animation are made on SpringBoard's main thread, and ten of them at once (the four girls, the
+// colon, and every digit they change to) held it long enough for the watchdog to kill SpringBoard - a look
+// like a reboot, the tweak never seen. Each step handles one job, 30 ms apart.
+function queueSprite(v, index) {
+  if (!v) return;
+  v.__pending = index;                          // the digit this view is waiting for (setSprite marks __sprite)
+  let found = false;
+  for (let i = 0; i < spriteJobs.length; i++) {
+    if (spriteJobs[i].v === v) { spriteJobs[i].index = index; found = true; break; }
+  }
+  if (!found) spriteJobs.push({ v: v, index: index });
+  if (!spriteTimer) spriteTimer = after(0.03, pumpSprites);
+}
+function pumpSprites() {
+  spriteTimer = null;
+  // the view may be gone by now (its clock was dropped, the date view left the screen) - skip those jobs
+  while (spriteJobs.length) {
+    const job = spriteJobs.shift();
+    if (!job || !job.v) continue;
+    try { setSprite(job.v, job.index); } catch (e) { log("AniTime: sprite " + job.index + ": " + e); }
+    break;                                       // one sprite per step: the main thread back to SpringBoard
+  }
+  if (spriteJobs.length) spriteTimer = after(0.03, pumpSprites);
+}
+
 function makeSpriteView(index) {
   let v = null;
   try {
@@ -121,7 +151,7 @@ function makeSpriteView(index) {
     v.layer().setMinificationFilter_("nearest");
     v.layer().setContentsGravity_("resizeAspect");
   } catch (e) { log("AniTime: sprite view: " + e); }
-  if (index !== null) setSprite(v, index);
+  if (index !== null) queueSprite(v, index);
   return v;
 }
 
@@ -223,9 +253,9 @@ function updateClock(c, animate) {
     for (let i = 0; i < 4; i++) {
       const digit = Number(time.charAt(i));
       if (isNaN(digit) || !c.slots[i]) continue;
-      if (first || !animate || staticMode()) setSprite(c.slots[i], digit);
-      // the digits change one after the other, 0.04 s apart, as AniTime6 does it
-      else after(0.04 * i, () => { if (c.running) setSprite(c.slots[i], digit); });
+      // queued: one GIF is decoded per step (pumpSprites), so a minute's four digits never hold SpringBoard
+      if (first || !animate || staticMode()) queueSprite(c.slots[i], digit);
+      else after(0.04 * i, () => { if (c.running) queueSprite(c.slots[i], digit); });
     }
   }
 }
@@ -546,8 +576,9 @@ function applyAll() {
     if (!c || !c.view) continue;
     try {
       c.view.setHidden_(false);
-      for (let i = 0; i < 4; i++) setSprite(c.slots[i], i);
-      setSprite(c.colon, "colon");
+      // the sprites of this digit set only: queued, so the frames are decoded one step at a time
+      for (let i = 0; i < 4; i++) if (c.slots[i]) queueSprite(c.slots[i], i);
+      if (c.colon) queueSprite(c.colon, "colon");
       c.lastTime = null;
       c.stockHidden = false;                     // hideStockTime looks again
       c.timeFrame = null; c.laidOutTo = null;
