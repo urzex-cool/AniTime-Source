@@ -10,15 +10,30 @@
 //
 // What it hooks (all guarded: a missing class or method only logs):
 //   SBFLockScreenDateView  -layoutSubviews, -didMoveToWindow
-//                          the container of the lock screen's date and time. The stock time label is hidden
-//                          and a view of our own is laid out over it: the date, four digits, the colon.
+//                          the container of the lock screen's date and time. The stock TIME is hidden (the
+//                          date stays), and a view of our own is laid out where the stock time was: four
+//                          digits and the colon.
 //   SBFLockScreenDateViewController -viewDidLayoutSubviews
 //                          the same container on iOS 18+, whose layout is done by its view controller.
+//
+// What lasts in SpringBoard: a clock this script made is a view of a class that is a new class every run of
+// jinsb (Bridge.m, "twin" classes). When jinsb is restarted (respring), the old clock stays in SpringBoard and
+// nothing in the script can see it any more - the new run's script works on its own objects, and a message to
+// the old view answers as if it were a plain view. So the old clock is found by its tag and its view marked
+// with this run's key, and switched off without a single message to it: the animations of its layers are
+// removed by their NAMES (removeAnimationForKey: is understood by the layer, a plain object of SpringBoard)
+// and the view hidden. If one slips by, a further look at the date view does the same.
+//
+// The sprites animate with a CAKeyframeAnimation each - the render server plays the GIF frames, so the digits
+// move even when jinsb is not on screen, and SpringBoard's watchdog never waits for the script.
 //
 // Settings (package.json "prefs"): style, scale, yOffset, timeFormat. The tweak's switch in the Tweaks tab
 // turns it off and puts the stock clock back.
 
 const CLOCK_TAG = 4242421;                      // a tag of our own, to find the clock view again
+const AliveKey = "__anitimeAlive";              // the script's own mark on its views: a view without it is another run's
+const STOCK_HIDDEN_KEY = "anitimeHidden";       // a view the pass hid (its tag is not ours: it is what unhideStockTime shows again)
+const ANIM_KEYS = ["0", "1", "2", "3", "colon"]; // the animation keys of the clock's layers (fixed names: stripAnimations needs no message to our views)
 
 // The sprites: the original GIFs of the AniTime package as the two ports carry them (AniTime6, LSClock),
 // as data: URIs. src/make_payload.py puts them in place of the PAYLOAD marker in the next line: gifs["0"]..["9"],
@@ -71,9 +86,10 @@ function staticMode() { return String(pref("style") || "Animated") === "Static";
 function use24h() { return String(pref("timeFormat") || "24-Hour") === "24-Hour"; }
 
 // ---------------------------------------------------------------- the clock
-// clocks: one entry for each lock screen date view seen. Its view holds the date label, four digit image
-// views and the colon, placed in the container's own coordinates - no screen coordinates anywhere, so a
-// rotation, a second display or another device need no case of its own.
+// clocks: one entry for each lock screen date view seen. Its view holds four digit image views and the
+// colon, placed in the container's own coordinates - no screen coordinates anywhere, so a rotation, a second
+// display or another device need no case of its own. The GIF frames of each digit play as a
+// CAKeyframeAnimation on the view's layer (animateSprite), driven by the render server.
 let clocks = [];
 
 function setSprite(v, index) {
@@ -81,10 +97,15 @@ function setSprite(v, index) {
   // digit: the GIF of that girl; colon: colon.gif; "dot": dot.gif (not placed, the package has it)
   const wanted = index === "colon" || index === "dot" ? index : String(index);
   const all = loadSprites();
-  const uri = staticMode() ? all["static"][wanted] : all.gifs[wanted];
-  if (!uri) return;
-  const image = imageFromURI(uri);
+  // the UIImageView always shows a STILL frame: an animated GIF given to -setImage: has its own timer inside
+  // UIKit, which rewrites the layer's contents while our CAKeyframeAnimation plays over it - the two fight and
+  // the digit flickers. The frames are the animation's alone (animateSprite).
+  const still = all["static"][wanted];
+  if (!still) return;
+  const image = imageFromURI(still);
   if (image) v.setImage_(image);
+  // the animation is redone for another digit only: a view that already shows this digit keeps its play
+  if (v.__sprite !== wanted) animateSprite(v, wanted);
 }
 
 function makeSpriteView(index) {
@@ -122,13 +143,64 @@ function makeClock(host) {
   const colon = makeSpriteView("colon");
   if (colon) view.addSubview_(colon);
   host.addSubview_(view);
-  // if jinsb goes away (killed, or SpringBoard respawned), SpringBoard's own clock comes back: one message,
-  // on the container view - nothing dead stays on screen keeping a stale time
-  try { whenGone(view, "setHidden:", 1); } catch (e) {}
+  // the mark of the run that made this view: a view of another run is left alone and hidden (see hideForeign)
+  try { view.setValue_forKey_(true, AliveKey); } catch (e) {}
   return {
     host: host, view: view, slots: slots, colon: colon, lastTime: null, running: false, size: null,
-    stockHidden: false,                          // the stock date and time were found and hidden
+    stockHidden: false,                          // the stock clock was hidden
+    timeFrame: null, laidOutTo: null,            // the stock time block's frame: where the digits go (layoutClock)
   };
+}
+
+// The GIF frames of a sprite as a CAKeyframeAnimation on its layer, driven by SpringBoard's render server:
+// UIImageView's own GIF playback does not run for a view made through the bridge (the digits stood still),
+// and the render server keeps the frames moving while jinsb is not on screen.
+let frameCache = {};
+function gifFrames(index) {
+  if (frameCache[index] !== undefined) return frameCache[index];
+  let result = null;
+  try {
+    const gif = SPRITE_DATA.gifs && SPRITE_DATA.gifs[index];
+    if (gif) {
+      const source = cls("UIImage").call("imageWithData:", dataFromBase64(gif.slice(gif.indexOf(",") + 1)));
+      if (source) {
+        const duration = Number(source.call("duration")) || 0;
+        let arr = [];
+        try { arr = source.call("images") || []; } catch (e) { arr = []; }
+        if (arr && arr.length > 1 && duration > 0) {
+          const frames = [];
+          for (let i = 0; i < arr.length; i++) frames.push(arr[i]);
+          result = { frames: frames, duration: duration };
+        }
+        log("AniTime: sprite " + index + ": " + (arr ? arr.length : 0) + " frame(s), " + duration.toFixed(2) + " s a loop");
+      }
+    }
+  } catch (e) { log("AniTime: frames " + index + ": " + e); }
+  frameCache[index] = result;
+  return result;
+}
+function animateSprite(v, index) {
+  if (!v || staticMode()) return;
+  const key = index === "colon" || index === "dot" ? index : String(index);
+  v.__sprite = key;                              // the digit this view shows: the animation is only redone when it changes
+  try {
+    const frames = gifFrames(key);
+    if (!frames) return;
+    const animation = cls("CAKeyframeAnimation").call("animationWithKeyPath:", "contents");
+    if (!animation) return;
+    animation.setValues_(frames.frames);
+    animation.setDuration_(frames.duration);
+    animation.setRepeatCount_(1e9);
+    animation.setRemovedOnCompletion_(false);
+    animation.setCalculationMode_("discrete");
+    animation.setTimingFunction_(cls("CAMediaTimingFunction").call("functionWithName:", "linear"));
+    const times = [];
+    for (let i = 0; i < frames.frames.length; i++) times.push(i / frames.frames.length);
+    animation.setKeyTimes_(times);
+    const layer = v.layer();
+    layer.removeAnimationForKey_(key);
+    layer.addAnimation_forKey_(animation, key);
+  } catch (e) { log("AniTime: animation " + key + ": " + e); }
 }
 
 function updateClock(c, animate) {
@@ -158,16 +230,34 @@ function updateClock(c, animate) {
   }
 }
 
-// The girls and the colon centred in the container, nothing above them.
+// The clock goes where the stock time block is (its frame inside the date view), not the centre of the whole
+// date view: on iOS 26+ SBFLockScreenDateView spans the whole screen, so a centre there is the middle of the
+// screen, while the stock time sits high in it. The frame of the hidden time block (found by hideStockTime)
+// is the anchor: the digits are sized to fit the digit height and centred in that block. Without one, the
+// centre of the container is used.
 function layoutClock(c) {
   if (!c || !c.view) return;
   let b;
   try { b = c.view.bounds(); } catch (e) { return; }
   const W = b[2], H = b[3];
-  const digitH = clockHeight(), digitW = digitWidth(), colonW = colonWidth(), gap = gapWidth();
+  let digitH = clockHeight(), digitW = digitWidth(), colonW = colonWidth(), gap = gapWidth();
+  let area = null;
+  if (c.timeFrame) area = c.timeFrame;
+  if (area) {
+    const ah = area[3];
+    // the digits take the stock time's height, keeping their 45:100 ratio (scale 1.0 is the stock clock's size)
+    const k = ah > 10 ? ah / clockHeight() : 1;
+    digitH = clockHeight() * k; digitW = digitWidth() * k; colonW = colonWidth() * k; gap = gapWidth() * k;
+  }
   const totalW = digitW * 4 + colonW + gap * 4;
-  let x = Math.floor((W - totalW) * 0.5);
-  const top = Math.round((H - digitH) * 0.5 + verticalOffset());
+  let x, top;
+  if (area) {
+    x = Math.round(area[0] + (area[2] - totalW) * 0.5);
+    top = Math.round(area[1] + (area[3] - digitH) * 0.5 + verticalOffset() * (digitH / clockHeight()));
+  } else {
+    x = Math.floor((W - totalW) * 0.5);
+    top = Math.round((H - digitH) * 0.5 + verticalOffset());
+  }
   // the order AniTime6 lays them out in: digit 0, digit 1, colon, digit 2, digit 3
   const order = [0, 1, -1, 2, 3];
   for (let k = 0; k < order.length; k++) {
@@ -191,13 +281,38 @@ function clockIndexFor(host) {
 // the date a UILabel, possibly inside a _SBFLockScreenDateStringView. They are looked for by name as well,
 // because the date can sit a level down, or beside the date view rather than in it.
 function classOf(v) { try { return String(v.class()); } catch (e) { return "?"; } }
+
+// Was a view hidden by the "hide stock" pass rather than by the switch of the tweak? The pass keeps the value
+// STOCK_HIDDEN_KEY = true on each view it hid; only those the tweak may show again (unhideStockTime).
+function valueOf(v, key) { let r = null; try { r = v.call("valueForKey:", key); } catch (e) {} return r; }
+function setValue(v, key, value) { try { v.call("setValue:forKey:", value, key); } catch (e) {} }
+function hiddenByPass(v) {
+  const mark = valueOf(v, STOCK_HIDDEN_KEY);
+  return mark !== null && mark !== undefined && mark !== false;
+}
 function hideStockTime(host) {
   let any = false;
-  // whether a view is text is asked of the view itself; a failure here must not stop the hiding
-  function isText(v) {
+  // The frame of the stock time block (in the container's coordinates): the anchor layoutClock places the
+  // digits at - the stock time sits where the clock of the lock screen is, whatever the container covers.
+  let timeFrame = null;
+  function noteFrame(v) {
+    if (timeFrame) return;
+    let f = null;
+    try { f = v.frame(); } catch (e) {}
+    if (f && f[2] > 20 && f[3] > 10) timeFrame = [f[0], f[1], f[2], f[3]];
+  }
+  // The date ("Чт 31 дек.") stays: only the stock TIME is hidden. On iOS 18+ the time is a
+  // _UILegibilityLabel's glyphs (in a UIImageView), the date a UILabel possibly inside a
+  // _SBFLockScreenDateStringView. Told apart by class name.
+  function isDatePart(v) {
     let name = "";
     try { name = String(v.class()); } catch (e) {}
-    return name.indexOf("UIImageView") >= 0 || name.indexOf("Label") >= 0 || name.indexOf("DateString") >= 0;
+    return name.indexOf("DateString") >= 0 || name === "UILabel";
+  }
+  function isTimePart(v) {
+    let name = "";
+    try { name = String(v.class()); } catch (e) {}
+    return name !== "UILabel" && (name.indexOf("UIImageView") >= 0 || name.indexOf("UILegibility") >= 0 || name.indexOf("Time") >= 0);
   }
   function subsOf(v) {
     let list = [];
@@ -214,6 +329,8 @@ function hideStockTime(host) {
     try { hidden = !!v.hidden(); } catch (e) {}
     if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
     try { v.setAlpha_(0); } catch (e) {}
+    setValue(v, STOCK_HIDDEN_KEY, true);
+    noteFrame(v);
   }
   function hideTextBelow(v, depth) {
     if (depth > 4) return;
@@ -221,36 +338,112 @@ function hideStockTime(host) {
     for (let i = 0; i < list.length; i++) {
       const child = list[i];
       if (!child || !notOurs(child)) continue;
-      if (isText(child)) { hide(child); any = true; }
+      if (isTimePart(child) && !hiddenByPass(child)) { hide(child); any = true; }
       hideTextBelow(child, depth + 1);
     }
   }
   try {
     const subs = subsOf(host);
     for (let i = 0; i < subs.length; i++) {
-      if (!subs[i] || !notOurs(subs[i])) continue;
-      hide(subs[i]);
-      any = true;
+      if (!subs[i] || !notOurs(subs[i]) || isDatePart(subs[i])) continue;
+      if (!hiddenByPass(subs[i])) { hide(subs[i]); any = true; }
     }
-    // all the way down: the time's glyph label inside its image view, the date label inside its string view
     for (let i = 0; i < subs.length; i++) {
-      if (subs[i] && notOurs(subs[i])) hideTextBelow(subs[i], 1);
+      if (subs[i] && notOurs(subs[i]) && !isDatePart(subs[i])) hideTextBelow(subs[i], 1);
     }
-    // the date view's neighbours: the stock date and time can be laid out beside it instead of in it
+    // the date view's neighbours: the stock time can be laid out beside it instead of in it; the date stays
     let parent = null;
     try { parent = host.call("superview"); } catch (e) {}
     const sibs = parent ? subsOf(parent) : [];
     for (let i = 0; i < sibs.length; i++) {
       const v = sibs[i];
-      if (!v || v === host) continue;
-      if (isText(v)) { hide(v); any = true; continue; }
+      if (!v || v === host || isDatePart(v)) continue;
+      if (isTimePart(v)) { if (!hiddenByPass(v)) { hide(v); any = true; } continue; }
       const inner = subsOf(v);
       for (let k = 0; k < inner.length; k++) {
-        if (inner[k] && notOurs(inner[k]) && isText(inner[k])) { hide(inner[k]); any = true; }
+        if (inner[k] && notOurs(inner[k]) && isTimePart(inner[k]) && !hiddenByPass(inner[k])) { hide(inner[k]); any = true; }
       }
     }
   } catch (e) {}
+  hideStockTime.frame = timeFrame;
   return any;
+}
+// The tweak is off: the stock clock comes back (only what the pass hid), the clock view disappears.
+function unhideStockTime(host) {
+  function show(v) { try { v.setHidden_(false); } catch (e) {} try { v.setAlpha_(1); } catch (e) {} }
+  function walk(v, depth) {
+    if (depth > 4) return;
+    const list = (function () { try { return v.subviews() || []; } catch (e) { return []; } })();
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i];
+      if (!w) continue;
+      try { if (w.tag() === CLOCK_TAG) continue; } catch (e) {}
+      if (hiddenByPass(w)) show(w);
+      walk(w, depth + 1);
+    }
+  }
+  try {
+    const subs = (function () { try { return host.subviews() || []; } catch (e) { return []; } })();
+    for (let i = 0; i < subs.length; i++) {
+      const v = subs[i];
+      if (!v) continue;
+      try { if (v.tag() === CLOCK_TAG) continue; } catch (e) {}
+      if (hiddenByPass(v)) show(v);
+      walk(v, 1);
+    }
+    let parent = null;
+    try { parent = host.call("superview"); } catch (e) {}
+    const sibs = parent ? (function () { try { return parent.subviews() || []; } catch (e) { return []; } })() : [];
+    for (let i = 0; i < sibs.length; i++) {
+      const v = sibs[i];
+      if (!v || v === host) continue;
+      if (hiddenByPass(v)) show(v);
+      const inner = (function () { try { return v.subviews() || []; } catch (e) { return []; } })();
+      for (let k = 0; k < inner.length; k++) if (inner[k] && hiddenByPass(inner[k])) show(inner[k]);
+    }
+  } catch (e) {}
+}
+
+// A clock view left by an earlier run of jinsb: its class belongs to that run (a twin class: a new one is made
+// for every run of the app), and a message to the view itself does not arrive (Hook.m answers with the class
+// above: 0). What still answers is graphic: the layer holds animations by NAME, and the render server removes
+// an animation that is removed by its key. So: the view with our tag that is not this run's (has no mark of
+// ours), its layers' animations removed (each by its name), and the view hidden - an empty, hidden view.
+// The name keys this script uses are fixed: the digits "0".."3", "colon", "dot".
+function stripAnimations(v, depth) {
+  if (depth > 2 || !v) return;
+  try {
+    const l = v.layer();
+    for (let i = 0; i < ANIM_KEYS.length; i++) { try { l.removeAnimationForKey_(ANIM_KEYS[i]); } catch (e) {} }
+  } catch (e) {}
+  const inner = (function () { try { return v.subviews() || []; } catch (e) { return []; } })();
+  for (let i = 0; i < inner.length; i++) stripAnimations(inner[i], depth + 1);
+}
+function isOursView(v) { try { return v.tag() === CLOCK_TAG; } catch (e) { return false; } }
+function hideForeign(host, own) {
+  let found = 0;
+  function sweep(container) {
+    const subs = (function () { try { return container.subviews() || []; } catch (e) { return []; } })();
+    for (let i = 0; i < subs.length; i++) {
+      const v = subs[i];
+      if (!v || !isOursView(v)) continue;
+      if (own && v === own) continue;
+      // a second clock of this run (another date view's) or an earlier run's: animation gone, hidden
+      stripAnimations(v, 0);
+      try { v.setHidden_(true); } catch (e) {}
+      found++;
+    }
+  }
+  sweep(host);
+  // the date view's neighbours as well: a clock of an earlier run may have been put on a sibling
+  let parent = null;
+  try { parent = host.call("superview"); } catch (e) {}
+  if (parent) {
+    const sibs = (function () { try { return parent.subviews() || []; } catch (e) { return []; } })();
+    for (let i = 0; i < sibs.length; i++) if (sibs[i] && sibs[i] !== host) sweep(sibs[i]);
+  }
+  if (found) log("AniTime: hid " + found + " clock view(s) of an earlier run");
+  return found;
 }
 
 function clockFor(host) {
@@ -278,8 +471,9 @@ function clockFor(host) {
   if (resized) { c.size = size; try { c.view.setFrame_(host.bounds()); } catch (e) {} }
   if (c.view.hidden) { try { c.view.setHidden_(false); } catch (e) {} }
   if (!c.running) { c.running = true; c.lastTime = null; }
-  if (!c.stockHidden) c.stockHidden = hideStockTime(host);
-  if (resized) layoutClock(c);
+  hideForeign(host, c.view);                    // a clock of an earlier run of jinsb: it has to go
+  if (!c.stockHidden) { c.stockHidden = hideStockTime(host); c.timeFrame = hideStockTime.frame || null; }
+  if (resized || (c.timeFrame && !c.laidOutTo)) { layoutClock(c); c.laidOutTo = true; }
   if (resized || c.lastTime === null) updateClock(c, false);
   return c;
 }
@@ -353,18 +547,21 @@ function applyAll() {
       setSprite(c.colon, "colon");
       c.lastTime = null;
       c.stockHidden = false;                     // hideStockTime looks again
+      c.timeFrame = null; c.laidOutTo = null;
       layoutClock(c);
       updateClock(c, false);
     } catch (e) { log("AniTime apply: " + e); }
   }
 }
 onPrefs(applyAll);
+// The tweak was switched in the Tweaks tab: off - the clocks go, the stock clock and date come back; on - applied again.
 onSwitch(state => {
   for (let i = 0; i < clocks.length; i++) {
     const c = clocks[i];
     if (!c || !c.view) continue;
     try {
-      if (state) { c.view.setHidden_(false); applyAll(); } else c.view.setHidden_(true);
+      if (state) { c.view.setHidden_(false); applyAll(); }
+      else { c.view.setHidden_(true); unhideStockTime(c.host); }
     } catch (e) {}
   }
 });

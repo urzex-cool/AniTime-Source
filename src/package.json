@@ -1,10 +1,10 @@
 {
   "id": "com.anitime.lockscreen",
   "name": "AniTime",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "author": "AniTime 1.0.3 (Havoc) · port for jinsb",
   "section": "Lock Screen",
-  "description": "The animated anime-girl clock of AniTime 1.0.3 on the lock screen of iOS 27.0 - 27.2.x: the original GIF sprites of the package (one girl per digit, the colon, the dot) drawn over the stock clock. Only the clock: the lock screen's own date and time are hidden.",
+  "description": "The animated anime-girl clock of AniTime 1.0.3 on the lock screen of iOS 27.0 - 27.2.x: the original GIF sprites of the package (one girl per digit, the colon, the dot) drawn over the stock time. The lock screen's own date stays; only its time is hidden. The GIF frames play as Core Animation keyframe animations, so they keep moving without the app on screen.",
   "prefs": [
     { "key": "style", "title": "Animation style", "kind": "choice", "default": "Animated", "options": ["Animated", "Static"] },
     { "key": "scale", "title": "Clock size", "kind": "slider", "default": 1.0, "min": 0.7, "max": 1.4, "step": 0.05 },

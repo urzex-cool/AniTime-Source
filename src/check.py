@@ -43,16 +43,21 @@ const HIDDEN = { seen: [] };
 // so -subviews and -superview are answered in __send like every other message a script sends. A host
 // remembers whether the script hid it (HIDE_HID), as a real view reports hidden == true after setHidden:true.
 const SUBS = new WeakMap(), SUPER = new WeakMap(), HIDE_HID = new WeakMap();
-const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets// how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
+const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
+// how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
 // with another number of arguments fails the same way it does in jinsb ("%@ takes %lu argument(s), %lu given")
 const ARITY = {
   "imageWithData:": 1, "whiteColor": 0, "blackColor": 0, "CGColor": 0, "currentLocale": 0,
   "dateFormatFromTemplate:options:locale:": 3, "date": 0, "localeWithLocaleIdentifier:": 1,
   "stringFromDate:": 1, "fontWithName:size:": 2, "systemFontOfSize:weight:": 2,
-  "animateWithDuration:animations:": 2, "valueForKey:": 1, "window": 0, "view": 0,
+  "animateWithDuration:animations:": 2, "valueForKey:": 1, "setValue:forKey:": 2, "window": 0, "view": 0,
   "superview": 0, "text": 0, "class": 0, "subviews": 0, "bounds": 0, "frame": 0, "hidden": 0,
-  "dataWithBase64EncodedString:": 1, "initWithBase64EncodedString:options:": 2,
+  "dataWithBase64EncodedString:": 1, "initWithBase64EncodedString:options:": 2, "layer": 0,
+  "animationWithKeyPath:": 1, "functionWithName:": 1, "duration": 0, "images": 0,
   "setImage:": 1, "setHidden:": 1, "setAlpha:": 1, "setFrame:": 1, "setTag:": 1, "addSubview:": 1,
+  "setValues:": 1, "setDuration:": 1, "setRepeatCount:": 1, "setRemovedOnCompletion:": 1,
+  "setCalculationMode:": 1, "setKeyTimes:": 1, "setTimingFunction:": 1, "removeAnimationForKey:": 1,
+  "addAnimation:forKey:": 2,
   "setBackgroundColor:": 1, "setOpaque:": 1, "setUserInteractionEnabled:": 1, "setClipsToBounds:": 1,
   "setTextAlignment:": 1, "setTextColor:": 1, "setFont:": 1, "setAdjustsFontSizeToFitWidth:": 1,
   "setMinimumScaleFactor:": 1, "setNumberOfLines:": 1, "setText:": 1, "setAutoresizingMask:": 1,
@@ -96,22 +101,35 @@ function __send(t, s, a) {
   if ((s === "setHidden:" || s === "setHidden_") && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
   if ((s === "setAlpha:" || s === "setAlpha_") && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
+  if (s === "setTag:") { if (t) TAG.set(t, a[0]); return host(s); }
+  if (s === "setValue:forKey:") { if (t) { const m = valuesAt(t); m[a[1]] = a[0]; VALUES.set(t, m); } return host(s); }
+  if (s === "valueForKey:") { const v = valuesAt(t)[a[0]]; return v === undefined ? null : v; }
+  if (s === "addAnimation:forKey:") { if (t) { const m = animsAt(t); m[a[1]] = a[0]; ANIMS.set(t, m); } return host(s); }
+  if (s === "removeAnimationForKey:") { if (t) { const m = animsAt(t); delete m[a[0]]; ANIMS.set(t, m); } return host(s); }
+  if (s === "layer") return t || host("layer");     // the layer of a view is the view itself here: one animation table
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
+  if (s === "duration") return 0.5;
+  if (s === "images") return [host("f1"), host("f2"), host("f3")];
   // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
   // superview the probe gave the object, its class through the getter above, a frame, a window
   if (s === "class") return cls();
   if (s === "subviews") return (t && SUBS.get(t)) || [];
   if (s === "superview") return (t && SUPER.get(t)) || null;
-  if (s === "bounds" || s === "frame") return [0, 0, 393, 852];
+  // the frame of a view in the stand-in: the probe's time block sits high in the container (0,120 300x92)
+  if (s === "bounds" || s === "frame") return (t && FRAMES.has(t)) ? FRAMES.get(t) : [0, 0, 393, 852];
+  if (s === "setFrame_") { if (t) FRAMES.set(t, a[0]); return host(s); }
   if (s === "window") return host("w");
   if (s === "hidden") return false;
   if (s === "alpha") return 1;
   if (s === "text") return "";
   if (s === "respondsToSelector_") return true;
-  if (s === "tag") return 0;
+  if (s === "tag") return (t && TAG.has(t)) ? TAG.get(t) : 0;
   return host(s);
 }
-const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData"];
+const TAG = new Map(), VALUES = new Map(), ANIMS = new Map(), FRAMES = new Map();   // per-object state: tags, values, animations, frames
+const valuesAt = (o) => (VALUES.get(o) || {});
+const animsAt = (o) => (ANIMS.get(o) || {});
+const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData", "CAKeyframeAnimation", "CAMediaTimingFunction"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
@@ -125,13 +143,10 @@ function __gone(o, s, a) {}
 function __log(s) { LINES.push(String(s)); }
 """
 
-# a look at the script's own hideStockTime against views laid out the way iOS 18+ lays out the lock screen:
-# the date view (-SBFLockScreenDateView) holds a container, the container holds the time's image view, whose
-# subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string view. It must
-# hide all five of those - hidden and alpha 0 - and nothing else. Run after the hooks.
-# The script asks a view -hidden before setAlpha:0 and skips the alpha of a view that says it is hidden
-# already; the stand-in answers false, so both messages are logged for every view (HIDE_HID keeps the
-# real answer for later use).
+# a look at the script's own hiding of the stock clock against views laid out the way iOS 18+ lays out the
+# lock screen: the date view (-SBFLockScreenDateView) holds a container, the container holds the time's image
+# view, whose subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string
+# view. Only the time is hidden (hidden + alpha 0): the date stays visible on purpose. Run after the hooks.
 HIDE_PROBE = r"""
 let probeProblems = [];
 try {
@@ -139,23 +154,45 @@ try {
   HIDDEN.seen.length = 0;
   const glyphLabel = host("_UILegibilityLabel", [], host("SBFLegibilityView"));
   const timeImage = host("UIImageView", [glyphLabel], host("UIView"));
+  FRAMES.set(timeImage, [46, 120, 300, 92]);     // the stock time block sits high in the container
   const dateLabel = host("UILabel", [], host("_SBFLockScreenDateStringView"));
   const dateString = host("_SBFLockScreenDateStringView", [dateLabel], host("SBFLockScreenDateView"));
   const container = host("UIView", [timeImage], host("SBFLockScreenDateView"));
   const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
   hideStockTime(dateView);
   const made = HIDDEN.seen.slice();
-  const classes = ["UILabel", "UIImageView", "UIView", "_SBFLockScreenDateStringView", "_UILegibilityLabel"];
+  const hidden = ["UIImageView", "UIView", "_UILegibilityLabel"];
   const missing = [];
-  for (const c of classes) {
+  for (const c of hidden) {
     const hid = made.indexOf(c + " hidden") >= 0;
     const dim = made.indexOf(c + " alpha") >= 0;
     if (!hid || !dim) missing.push(c + (hid ? "" : " (not hidden)") + (dim ? "" : " (alpha not 0)"));
   }
-  const stranger = made.filter(function (m) { return classes.indexOf(m.replace(/ (hidden|alpha)$/, "")) < 0; });
-  if (missing.length || stranger.length) {
-    probeProblems.push("hideStockTime: " + (missing.length ? "missing " + missing.join(", ") : "all hidden") + (stranger.length ? "; also " + stranger.join(", ") : "") + " | log: " + JSON.stringify(made));
+  const kept = made.filter(function (m) { return m === "UILabel hidden" || m === "UILabel alpha" || m === "_SBFLockScreenDateStringView hidden" || m === "_SBFLockScreenDateStringView alpha"; });
+  if (missing.length || kept.length) {
+    probeProblems.push("hideStockTime: " + (missing.length ? "missing " + missing.join(", ") : "time hidden") + (kept.length ? "; the date must stay: " + kept.join(", ") : "") + " | log: " + JSON.stringify(made));
   }
+  // the time block's frame is remembered (layoutClock anchors the digits there, not at the centre of the screen)
+  const tf = hideStockTime.frame;
+  if (!tf || Math.abs(tf[1] - 120) > 1 || Math.abs(tf[3] - 92) > 1) probeProblems.push("hideStockTime.frame: expected the time block 120..212, got " + JSON.stringify(tf));
+  // a clock of an earlier run (a foreign view with our tag and no mark of this run): its animations gone, it hidden
+  const foreign = host("UIView", [], host("SBFLockScreenDateView"));
+  foreign.setTag_(4242421);
+  const foreignDigit = host("UIImageView", [], foreign);
+  foreignDigit.layer().addAnimation_forKey_(host("a"), "0");
+  foreignDigit.layer().addAnimation_forKey_(host("a"), "colon");
+  const our = host("UIView", [], host("SBFLockScreenDateView"));
+  our.setValue_forKey_(true, "__anitimeAlive");
+  const host2 = host("SBFLockScreenDateView", [foreign, our], host("SBFLockScreenDateView"));
+  HIDDEN.seen.length = 0;
+  hideForeign(host2, our);
+  const stillThere = (ANIMS.get(foreignDigit) || {});
+  if (stillThere["0"] || stillThere["colon"]) probeProblems.push("hideForeign: an animation of the earlier run's clock stayed: " + JSON.stringify(Object.keys(stillThere)));
+  if (HIDDEN.seen.indexOf("UIView hidden") < 0) probeProblems.push("hideForeign: the earlier run's clock was not hidden | log: " + JSON.stringify(HIDDEN.seen));
+  // this run's own clock, found again on a second look: it must not be hidden
+  HIDDEN.seen.length = 0;
+  hideForeign(host("SBFLockScreenDateView", [our], host("SBFLockScreenDateView")), our);
+  if (HIDDEN.seen.length) probeProblems.push("hideForeign hid this run's own clock: " + JSON.stringify(HIDDEN.seen));
 } catch (e) { probeProblems.push(String(e)); }
 """
 
@@ -282,7 +319,7 @@ def main():
             else:
                 rres = json.loads(rp.stdout.strip().splitlines()[-1])
                 prob = rres.get("problems") or []
-                check(len(prob) == 0, "dry run: the stock date and time beside and inside the date view are hidden" + (" (" + " | ".join(prob) + ")" if prob else ""))
+                check(len(prob) == 0, "dry run: the stock time is hidden (date stays), an earlier run's clock is cleaned up" + (" (" + " | ".join(prob) + ")" if prob else ""))
         for style in ("Static", "Animated"):
             prefs2 = dict(base); prefs2.update({"style": style, "scale": 1.3, "yOffset": -20, "timeFormat": "12-Hour"})
             r = dry_run(node, runnable, prefs2)
