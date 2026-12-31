@@ -318,7 +318,8 @@ function runTimers() {
   for (let pass = 0; pass < 32; pass++) {
     const run = TIMERS.splice(0, TIMERS.length);
     if (!run.length) break;
-    for (const [t, f] of run) f();
+    // a repeating timer (every()) stays registered: the tick runs at the end of the pass, as it does on the phone
+    for (const [t, f, rep] of run) { f(); if (rep) TIMERS.push([t, f, rep]); }
   }
 }
 function hookFn(cls, sel) {
@@ -469,19 +470,21 @@ try {
   P(!viewWithTag(cardWeather, BADGE), "the cleared lock left its badge");
 
   // ---- the switcher is closed: its window goes hidden (that is the last thing SpringBoard does when the
-  // switcher closes); the tick, every second on the phone, sees that and hides the button
+  // switcher closes); the tick, every second on the phone, sees that and hides the button.
+  // The switch off and on above took that button off the switcher and put a new one there: look it up again.
+  const buttonNow = viewWithTag(SCREEN, BUTTON);
   detach(cardWeather); detach(cardMusic);
   SCREEN.hidden = true;
   runTimers();
   runTicks();
-  P(!!button && button.hidden === true && button.alpha === 0, "the switcher closed but the button is still shown: hidden=" + (button && button.hidden) + " alpha=" + (button && button.alpha));
+  P(!!buttonNow && buttonNow.hidden === true && buttonNow.alpha === 0, "the switcher closed but the button is still shown: hidden=" + (buttonNow && buttonNow.hidden) + " alpha=" + (buttonNow && buttonNow.alpha));
   // ---- and opens again: the window is back on screen, a card comes into it; the tick shows the button again
   SCREEN.hidden = false;
   sub(ROOT, cardWeather); sub(ROOT, cardMusic);
   callHook("SBFluidSwitcherItemContainer", "didMoveToWindow", wrap(cardWeather));
   runTimers();
   runTicks();
-  P(!!button && button.hidden === false && button.alpha === 1, "the switcher opened again but the button did not come back: hidden=" + (button && button.hidden) + " alpha=" + (button && button.alpha));
+  P(!!buttonNow && buttonNow.hidden === false && buttonNow.alpha === 1, "the switcher opened again but the button did not come back: hidden=" + (buttonNow && buttonNow.hidden) + " alpha=" + (buttonNow && buttonNow.alpha));
 
   // ---- nothing in the stand-in was asked a selector it does not know (a typo would end up here)
   P(UNKNOWN.length === 0, "selectors the stand-in does not know: " + UNKNOWN.join(", "));
