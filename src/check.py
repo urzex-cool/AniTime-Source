@@ -37,8 +37,9 @@ STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
 const HOSTS = [];                                // the stand-in objects, so a probe can hand the script real views
 const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
-// how many times a view was given its frames and sent playing (the GIF animation of a sprite)
-const ANIMATED = { set: 0, started: 0 };
+// how many times a GIF frame (not the still image) was put into a sprite view by the script's frame ticker
+const ANIMATED = { shown: 0 };
+const FRAME_OBJS = new WeakSet();                // the frames -images gives, told apart from a still image
 // the hidden changes the script made, as [class, which] where which is "hidden" or "alpha" (it must hide the stock date)
 const HIDDEN = { seen: [] };
 // the objects of the view tree a probe builds: each host keeps its subviews and superview in these maps,
@@ -115,9 +116,7 @@ function __send(t, s, a) {
   // (the selector was put into its ":" spelling above, so one branch serves both spellings)
   if (s === "setHidden:" && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
   if (s === "setAlpha:" && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
-  if (s === "setImage:" && a[0]) IMAGES.set++;
-  if (s === "setAnimationImages:" && a[0]) ANIMATED.set++;
-  if (s === "startAnimating") ANIMATED.started++;
+  if (s === "setImage:" && a[0]) { IMAGES.set++; if (FRAME_OBJS.has(a[0])) ANIMATED.shown++; }
   if (s === "removeAllAnimations") { if (t) ANIMS.set(t, {}); return host(s); }
   if (s === "objectAtIndex:") return host("frame");
   if (s === "hash") return idFor(t);               // one number per object, as -[NSObject hash] gives a view
@@ -130,7 +129,7 @@ function __send(t, s, a) {
   if (s === "layer") return t || host("layer");     // the layer of a view is the view itself here: one animation table
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
   if (s === "duration") return 0.5;
-  if (s === "images") return [host("f1"), host("f2"), host("f3")];
+  if (s === "images") { const fr = [host("f1"), host("f2"), host("f3")]; for (const f of fr) FRAME_OBJS.add(f); return fr; }
   // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
   // superview the probe gave the object, its class through the getter above, a frame, a window
   if (s === "class") return cls();
@@ -238,14 +237,19 @@ def dry_run(node, script, prefs, probe=None):
 if (HOOKS.length < 3) throw new Error("no hooks were registered");
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
 // the script's timers, drained: a timer that queues another one (the sprite queue, 30 ms apart) is run in the
-// next pass, until nothing is left to run; a bound keeps a script that re-queues for ever from hanging
+// next pass, until nothing is left to run; a timer that repeats (every()) stays in the list for every pass.
+// The clock of the run is the dry run's own: it goes forward 100 ms a pass, so the sprite frame ticker finds
+// its next frame due. A bound keeps a script that re-queues for ever from hanging
+let __dryNow = 1000000;
+Date.now = () => __dryNow;
 for (let pass = 0; pass < 64; pass++) {
+  __dryNow += 100;
   const run = TIMERS.splice(0, TIMERS.length);
   if (!run.length) break;
-  for (const [t, f] of run) f();
+  for (const [t, f, rep] of run) { f(); if (rep) TIMERS.push([t, f, rep]); }
 }
 """ + (probe or "") + r"""
-process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, animated: ANIMATED.set, started: ANIMATED.started, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
+process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, shown: ANIMATED.shown, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
 """
     tmp = os.path.join(ROOT, "src", ".dryrun.js")
     open(tmp, "w", encoding="utf-8").write(code)
@@ -351,9 +355,9 @@ def main():
             # the date label showed, the digits stayed empty because no sprite image was ever made)
             if not is_template:
                 check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
-                # and each sprite view was given its frames and set playing (the animation is the UIImageView's own)
-                check(res.get("animated", 0) > 0 and res.get("started", 0) > 0,
-                      "dry run: %d sprite animation(s) were set and %d started" % (res.get("animated", 0), res.get("started", 0)))
+                # and the frames of the GIFs are put into the sprite views, one after another (the frame ticker)
+                check(res.get("shown", 0) > 0,
+                      "dry run: %d GIF frame(s) were put into the sprite views by the frame ticker" % res.get("shown", 0))
             # the hide of the stock date is the probe's line below: the bare hooks get stand-ins for every
             # subview, and what they hide is counted there on a real-looking view tree
             rp = dry_run(node, runnable, base, HIDE_PROBE)
