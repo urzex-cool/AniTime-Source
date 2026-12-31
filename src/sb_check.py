@@ -107,8 +107,12 @@ def main():
             keys.add(r.get("key"))
         if r["kind"] == "text": check(isinstance(r.get("default"), str), "text %s: default is text" % r.get("key"))
         if r["kind"] == "switch": check(isinstance(r.get("default"), bool), "switch %s: default is a bool" % r.get("key"))
-    for key in ("themeURL", "reload", "showIcons", "showMask", "showDock", "showBadge", "showDots", "preview"):
+    for key in ("themeURL", "themeDebURL", "themeDeb", "reload", "showIcons", "showMask", "showDock", "showBadge", "showDots",
+                "roundCorners", "cornerRadius", "preview"):
         check(key in keys, "prefs have the setting %s" % key)
+    slider = [r for r in pkg.get("prefs", []) if r.get("key") == "cornerRadius"]
+    check(bool(slider) and slider[0].get("kind") == "slider" and slider[0].get("min", 1) < slider[0].get("max", 0)
+          and slider[0].get("min", 1) <= slider[0].get("default", -1) <= slider[0].get("max", 0), "cornerRadius is a slider with its default inside the range")
 
     node = shutil.which("node")
     if not node:
@@ -121,8 +125,8 @@ def main():
         r = subprocess.run([node, "--check", f], capture_output=True, text=True)
         check(r.returncode == 0, "node --check: " + (r.stderr.strip().splitlines()[-1] if r.returncode else "syntax is fine"))
 
-        prefs = {"themeURL": "", "reload": "", "showIcons": True, "showMask": True, "showDock": True,
-                 "showBadge": True, "showDots": True, "preview": True}
+        prefs = {"themeURL": "", "themeDebURL": "", "themeDeb": "", "reload": "", "showIcons": True, "showMask": True, "showDock": True,
+                 "showBadge": True, "showDots": True, "roundCorners": True, "cornerRadius": 22, "preview": True}
         code = PRELUDE + STANDIN.replace("__PREFS__", json.dumps(prefs)) + "\n" + script + "\n" + r"""
 ;
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host('orig')); }

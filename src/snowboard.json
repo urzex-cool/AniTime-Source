@@ -4,17 +4,20 @@
   "version": "2.0.6",
   "author": "SparkDev · port for jinsb",
   "section": "Themes",
-  "description": "SnowBoard 2.0.6 (com.spark.snowboard) — the theming engine — ported to jinsb for iOS 27.0 - 27.2.x: a theme's images (AppIcon, icon mask, dock, badge, page dots) are read from a web address (a GitHub Pages folder) in the app and set on SpringBoard's views. The original is a compiled, jailbreak-only tweak that hooks every app; this is a script tweak from a source.",
+  "description": "SnowBoard 2.0.6 (com.spark.snowboard) — the theming engine — ported to jinsb for iOS 27.0 - 27.2.x: a theme's images (AppIcon, icon mask, dock, badge, page dots) are read from a web address (a GitHub Pages folder) or a .deb of a theme and set on SpringBoard's views, with the icons' corner radius of your own. The original is a compiled, jailbreak-only tweak that hooks every app; this is a script tweak from a source.",
   "prefs": [
     { "key": "themeURL", "title": "Theme address (a web folder with the theme's images)", "kind": "text", "default": "" },
+    { "key": "themeDebURL", "title": "Theme .deb address (a .deb on the web)", "kind": "text", "default": "" },
+    { "key": "themeDeb", "title": "Theme .deb, its bytes in base64 (pasted from a .deb)", "kind": "text", "default": "" },
     { "key": "reload", "title": "Reload the theme (change this to re-read it)", "kind": "text", "default": "" },
     { "key": "showIcons", "title": "App icons", "kind": "switch", "default": true },
     { "key": "showMask", "title": "Icon masks", "kind": "switch", "default": true },
     { "key": "showDock", "title": "Dock", "kind": "switch", "default": true },
     { "key": "showBadge", "title": "Badges", "kind": "switch", "default": true },
     { "key": "showDots", "title": "Page dots", "kind": "switch", "default": true },
+    { "key": "roundCorners", "title": "Round the icons' corners", "kind": "switch", "default": true },
+    { "key": "cornerRadius", "title": "Corner radius (pt)", "kind": "slider", "default": 22, "min": 0, "max": 60, "step": 1 },
     { "key": "preview", "title": "Preview sheet of the theme", "kind": "switch", "default": true },
-    { "key": "", "title": "The theme address is a folder on the web whose file listing names the images (a GitHub Pages site or any web server with an index on; a \"no listing\" server is tried with the theme's usual names). Icons and masks go on SpringBoard's own views; Settings, Control Center, status bar and respring logo cannot be changed by a script tweak.", "kind": "note" }
+    { "key": "", "title": "The theme address is a folder on the web whose file listing names the images (a GitHub Pages site or any web server with an index on; a \"no listing\" server is tried with the theme's usual names), or a .deb of a theme: themeDebURL is its address on the web, themeDeb its bytes in base64. A .deb with data.tar.xz is unpacked in the script itself. The corner radius is put on the icon image view's layer (0 = as it was). Icons and masks go on SpringBoard's own views; Settings, Control Center, status bar and respring logo cannot be changed by a script tweak.", "kind": "note" }
   ]
 }
-

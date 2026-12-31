@@ -11,21 +11,36 @@
 // index) answers with a listing of its images; each image is fetched, its bytes come back as base64 and go
 // straight into +[UIImage imageWithData:] inside SpringBoard.
 //
-// What is applied: SBIconView's icon image view (home screen, dock, folders, app switcher, Spotlight), the icon
-// mask, the dock, the badge and the page dots. What cannot be done from a script (SnowBoard is compiled into every
-// process on a jailbroken device; a script runs in SpringBoard's bridge only): themes are not put into app bundles
-// (an app started from its own icon still shows its own image), and the Settings app, Control Center, status bar,
-// respring logo, sounds, fonts, share sheet and widget extensions have no views here to change.
+// A theme can also be given as a .deb: themeDebURL names one on the web (the script downloads it) or themeDeb
+// carries its bytes, base64, pasted from the Files app. A .deb is an ar archive of two tar members (control.tar.*
+// and data.tar.*, the second with the files); the script reads the ar header, the tar, and the compression the
+// member uses itself: data.tar (none), data.tar.gz (a small inflate here) and data.tar.xz (an LZMA2 decoder here).
 //
-// Settings (package.json "prefs"): themeURL, reload, showIcons, showMask, showDock, showBadge, showDots, preview.
+// What is applied: SBIconView's icon image view (home screen, dock, folders, app switcher, Spotlight), the icon
+// mask, the dock, the badge and the page dots; and of the icons' own corners (cornerRadius, pt: the icon image
+// view's layer is clipped to that radius - the parts of an icon image that stick out of the rounded square are cut).
+// What cannot be done from a script (SnowBoard is compiled into every process on a jailbroken device; a script
+// runs in SpringBoard's bridge only): themes are not put into app bundles (an app started from its own icon still
+// shows its own image), and the Settings app, Control Center, status bar, respring logo, sounds, fonts, share
+// sheet and widget extensions have no views here to change.
+// What cannot be done from a script (SnowBoard is compiled into every process on a jailbroken device; a script
+// runs in SpringBoard's bridge only): themes are not put into app bundles (an app started from its own icon still
+// shows its own image), and the Settings app, Control Center, status bar, respring logo, sounds, fonts, share
+// sheet and widget extensions have no views here to change.
+//
+// Settings (package.json "prefs"): themeURL, themeDebURL, themeDeb, reload, showIcons, showMask, showDock,
+// showBadge, showDots, cornerRadius, preview.
 
 const images = {};                               // theme image name -> base64 (AppIcon@3x.png, AppIconMask@2x.png, ...)
 let active = true, loading = false, themeName = "", themeLog = "";
 const slots = {};                                // SBIconView hash -> { target, was, image } - what the theme put there
+const corners = {};                              // SBIconView hash -> { layer, was, mask, radius } - corners put there
 
 // ---------------------------------------------------------------- settings
 function prefBool(key) { const v = pref(key); return !(v === false || v === 0 || v === "false" || v === "0"); }
 function prefStr(key) { const v = pref(key); return v == null ? "" : String(v); }
+function prefNum(key, fallback) { const v = Number(pref(key)); return Number.isFinite(v) ? v : fallback; }
+function cornerRadius() { const r = prefNum("cornerRadius", 22); return Math.max(0, Math.min(60, r)); }
 
 // ---------------------------------------------------------------- images
 const imgCache = {};
@@ -77,6 +92,348 @@ function fetchText(url) {
 const IMAGE_NAME = /\.(png|jpg|jpeg|gif|webp)$/i;
 const THEME_IMAGE = /^(AppIcon|AppIconMask|Dock|Badge|PageDots|FolderIcon|IconLabel|IconShadow|StatusBarTime|Respring)[^\/]*$/i;
 
+// ---------------------------------------------------------------- a theme from a .deb
+// A .deb is an ar archive: "!<arch>\n" then members of a 60-byte header (name, size in decimal) and their data. The
+// one that matters is data.tar.* - the files of the theme (<name>.theme/*.png), in a tar; the tar is usually
+// compressed, and a package manager's usual choice is xz (data.tar.xz), sometimes gzip (data.tar.gz) or nothing.
+// The script has no browser APIs and no module loading, so all three readers are in this file: the ar and tar
+// structure, and the LZMA / LZMA2 decoder that xz streams carry (with a range decoder and an lzma decoder - about
+// 200 lines), the gzip through the JavaScriptCore of modern iOS if it has DecompressionStream, else a small
+// inflate over here. A .deb arrives either as themeDeb (its bytes, base64, pasted) or as themeDebURL (downloaded
+// with NSData). The theme's images then go the same way as from a folder: base64 -> UIImage.
+function arMembers(bytes) {
+  const members = [];
+  const magic = "!<arch>\n";
+  for (let i = 0; i < magic.length; i++) if (bytes[i] !== magic.charCodeAt(i)) return null;
+  let p = 8;
+  while (p + 60 <= bytes.length) {
+    const hdr = latin1(bytes, p, 60);
+    if (hdr.slice(58, 60) !== "`\n") break;
+    const name = hdr.slice(0, 16).trim().replace(/\/$/, "");
+    const size = parseInt(hdr.slice(48, 58).trim(), 10) || 0;
+    p += 60;
+    members.push({ name: name, offset: p, size: size });
+    p += size + (size % 2);
+  }
+  return members;
+}
+function latin1(bytes, from, to) { let s = ""; for (let i = from; i < to && i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return s; }
+function base64OfBytes(bytes, from, to) {
+  let s = "";
+  for (let i = from; i < to; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(to, i + 32768)));
+  return btoa(s);
+}
+function bytesOfBase64(b64) {
+  const out = atob(String(b64).replace(/\s+/g, "").replace(/^data:[^,]+,/, ""));
+  const bytes = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i);
+  return bytes;
+}
+function compressionOf(bytes) {
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return "gzip";
+  if (bytes[0] === 0xfd && bytes[1] === 0x37 && bytes[2] === 0x7a && bytes[3] === 0x58) return "xz";
+  if (bytes[0] === 0x42 && bytes[1] === 0x5a && bytes[2] === 0x68) return "bzip2";
+  return "none";                                    // a tar
+}
+
+// the whole .deb, as bytes: themeDeb (base64, pasted) or themeDebURL (downloaded with NSData)
+function debBytes() {
+  const pasted = prefStr("themeDeb").trim();
+  if (pasted.length > 64) {
+    const bytes = bytesOfBase64(pasted);
+    log("SnowBoard: .deb from the settings: " + bytes.length + " bytes");
+    return bytes;
+  }
+  const url = prefStr("themeDebURL").trim();
+  if (!url) return null;
+  try {
+    const u = cls("NSURL").call("URLWithString:", url);
+    if (!u) return null;
+    const d = cls("NSData").call("dataWithContentsOfURL:", u);
+    if (!d) { log("SnowBoard: .deb could not be downloaded: " + url); return null; }
+    const b64 = base64FromData(d);
+    if (!b64) return null;
+    const bytes = bytesOfBase64(b64);
+    log("SnowBoard: .deb downloaded: " + bytes.length + " bytes");
+    return bytes;
+  } catch (e) { log("SnowBoard: .deb: " + e); return null; }
+}
+
+// the .deb -> the images of its data member: { "AppIcon@3x.png": base64, ... }
+function readDebImages() {
+  const bytes = debBytes();
+  if (!bytes) return null;
+  const members = arMembers(bytes);
+  if (!members) { log("SnowBoard: the .deb is not an ar archive"); return null; }
+  const data = members.filter(m => /^data\.tar/.test(m.name))[0] || members.filter(m => /\.tar/.test(m.name))[0];
+  if (!data) { log("SnowBoard: the .deb has no data.tar member (" + members.map(m => m.name).join(", ") + ")"); return null; }
+  const member = bytes.subarray(data.offset, data.offset + data.size);
+  const kind = compressionOf(member);
+  log("SnowBoard: .deb member " + data.name + ": " + data.size + " bytes, " + kind);
+  let tar = null;
+  if (kind === "none") tar = member;
+  else if (kind === "xz") tar = xzDecompress(member);
+  else if (kind === "gzip") tar = gunzip(member);
+  else { log("SnowBoard: .deb " + kind + " is not supported (the package's data.tar.xz / .gz / .tar are)"); return null; }
+  if (!tar) { log("SnowBoard: .deb " + data.name + " could not be unpacked"); return null; }
+  return imagesFromTar(tar);
+}
+
+// gzip: the container's header, then DEFLATE (RFC 1951) - a small inflate, in plain JavaScript too
+function gunzip(src) {
+  try {
+    if (!(src[0] === 0x1f && src[1] === 0x8b)) return null;
+    const flg = src[3]; let p = 10;
+    if (flg & 4) p += 2 + (src[p] | (src[p + 1] << 8));           // FEXTRA
+    if (flg & 8) while (src[p++]) {}
+    if (flg & 16) while (src[p++]) {}
+    if (flg & 2) p += 2;                                          // FHCRC
+    return inflate(src, p);
+  } catch (e) { log("SnowBoard: gzip: " + e); return null; }
+}
+// DEFLATE: stored blocks, and the fixed and dynamic Huffman codes of RFC 1951
+function inflate(src, start) {
+  const out = []; let outLen = 0;
+  let p = start, bb = 0, bc = 0;                                   // the bit reader
+  const bits = (n) => { while (bc < n) { bb |= (src[p++] | 0) << bc; bc += 8; } const v = bb & ((1 << n) - 1); bb >>>= n; bc -= n; return v; };
+  const decode = (lengths) => {                                    // a canonical Huffman code from a table of bit lengths
+    let max = 0; for (let i = 0; i < lengths.length; i++) if (lengths[i] > max) max = lengths[i];
+    const count = new Array(max + 1).fill(0); for (let i = 0; i < lengths.length; i++) if (lengths[i]) count[lengths[i]]++;
+    const offs = new Array(max + 2).fill(0); for (let i = 1; i <= max; i++) offs[i + 1] = offs[i] + count[i];
+    const syms = new Array(offs[max + 1]);
+    for (let i = 0; i < lengths.length; i++) if (lengths[i]) syms[offs[lengths[i]]++] = i;
+    return { counts: count, symbols: syms };
+  };
+  const fromCode = (h) => {
+    // the canonical Huffman decode of RFC 1951: walk the bit lengths, counting the code up as the bits arrive
+    let code = 0, first = 0, index = 0;
+    for (let len = 1; len < h.counts.length; len++) {
+      code |= bits(1); first = (first + h.counts[len - 1]) << 1; index = first;
+      if (code < first + h.counts[len]) return h.symbols[index + (code - first)];
+      code <<= 1;
+    }
+    throw new Error("bad Huffman code");
+  };
+  const LEN = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+  const LEXT = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  const DIST = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+  const DEXT = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  for (;;) {
+    const last = bits(1), type = bits(2);
+    if (type === 0) {                                              // stored: the rest of the byte, then a length
+      bb = 0; bc = 0; const len = src[p] | (src[p + 1] << 8); p += 4;
+      for (let i = 0; i < len; i++) out.push(src[p++]); outLen += len; if (last) break; continue;
+    }
+    let litLens, distLens;
+    const fixedLit = [8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8, 8,8,8,8,8,8,8,8];
+    if (type === 1) { litLens = fixedLit.slice(); distLens = new Array(30).fill(5); }
+    else {
+      const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+      const order = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+      const clLens = new Array(19).fill(0); for (let i = 0; i < hclen; i++) clLens[order[i]] = bits(3);
+      const cl = decode(clLens); const lens = new Array(hlit + hdist).fill(0);
+      for (let i = 0; i < hlit + hdist;) {
+        const sym = fromCode(cl);
+        if (sym < 16) lens[i++] = sym;
+        else if (sym === 16) { const prev = lens[i - 1], n = bits(2) + 3; for (let k = 0; k < n; k++) lens[i++] = prev; }
+        else if (sym === 17) { const n = bits(3) + 3; i += n; }
+        else { const n = bits(7) + 11; i += n; }
+      }
+      litLens = lens.slice(0, hlit); distLens = lens.slice(hlit);
+    }
+    const lh = decode(litLens), dh = decode(distLens);
+    for (;;) {
+      const sym = fromCode(lh);
+      if (sym < 256) { out.push(sym); outLen++; continue; }
+      if (sym === 256) break;
+      const li = sym - 257, len = LEN[li] + bits(LEXT[li]);
+      const di = fromCode(dh), dist = DIST[di] + bits(DEXT[di]);
+      for (let k = 0; k < len; k++) { const b = out[outLen - dist]; out.push(b); outLen++; }
+    }
+    if (last) break;
+  }
+  const all = new Uint8Array(outLen); for (let i = 0; i < outLen; i++) all[i] = out[i];
+  return all;
+}
+
+// a tar: 512-byte headers, name at 0..100, size in octal at 124..136, type at 156, data after; the entries that
+// are a SnowBoard image (<name>.theme/*.png, or the image names at the top) are kept under their file name
+function imagesFromTar(tar) {
+  const out = {};
+  let p = 0, n = 0;
+  while (p + 512 <= tar.length) {
+    const name = latin1(tar, p, p + 100).replace(/\0.*$/, "");
+    if (!name) break;
+    const size = parseInt(latin1(tar, p + 124, p + 136).trim() || "0", 8) || 0;
+    const type = tar[p + 156];
+    const prefix = latin1(tar, p + 345, p + 500).replace(/\0.*$/, "");
+    const full = (prefix ? prefix + "/" + name : name);
+    p += 512;
+    if ((type === 0 || type === 48 || type === 0x4c) && size > 0 && size < 8 * 1024 * 1024) {
+      const base = full.split("/").pop();
+      if (THEME_IMAGE.test(base) && IMAGE_NAME.test(base) && !out[base]) { out[base] = base64OfBytes(tar, p, Math.min(tar.length, p + size)); n++; }
+    }
+    p += Math.ceil(size / 512) * 512;
+  }
+  log("SnowBoard: .deb: " + n + " image(s)");
+  return out;
+}
+
+// ---------------------------------------------------------------- xz / LZMA2 (data.tar.xz), in plain JavaScript
+// The .xz container around one LZMA2 stream; the decoder is the one of xz-utils (its tables and state machine),
+// written out for a script. Only what a data.tar.xz needs: a single block, the LZMA2 filter, no BCJ or delta
+// filter. Returns the tar's bytes, or null.
+function xzDecompress(src) {
+  try {
+    if (!(src[0] === 0xfd && src[1] === 0x37 && src[2] === 0x7a && src[3] === 0x58)) return null;
+    const check = (src[6] & 0x0f), checkSize = [0, 4, 4, 4, 8, 8, 8, 16, 16, 16, 32, 32, 32, 64, 64, 0][check] || 0;
+    const out = []; let outLen = 0;
+    let p = 12;                                      // 6 bytes of magic + 2 of flags + 4 of CRC32
+    while (p < src.length) {
+      if (src[p] === 0) break;                       // the index: the end of the blocks
+      const hs = readVarint(src, p); if (!hs) return null;
+      const headerSize = hs.value, headerStart = p + hs.bytes;
+      // block header: flags (a filter count - 1 in the low two bits), filters, padding, CRC32 (4 bytes)
+      const flags = src[headerStart]; const nf = (flags & 0x03) + 1;
+      let hp = headerStart + 1, dictProp = 0;
+      for (let f = 0; f < nf; f++) {
+        const id = readVarint(src, hp); if (!id) return null; hp += id.bytes;
+        const ps = readVarint(src, hp); if (!ps) return null; hp += ps.bytes;   // props size
+        if (id.value === 0x21 && ps.value === 1) dictProp = src[hp];
+        hp += ps.value;
+      }
+      p = headerStart + headerSize;                  // the compressed data starts after the header + its CRC
+      const r = lzma2Decode(src, p, dictProp);
+      if (!r) { log("SnowBoard: xz: block could not be decoded"); return null; }
+      out.push(r.out); outLen += r.out.length;
+      p = r.end + checkSize;                         // then the block's check
+    }
+    const all = new Uint8Array(outLen); let o = 0; for (const c of out) { all.set(c, o); o += c.length; }
+    return all;
+  } catch (e) { log("SnowBoard: xz: " + e); return null; }
+}
+function readVarint(b, p) { let v = 0, sh = 0, n = 0; for (let i = 0; i < 9; i++) { const c = b[p + i]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, sh); sh += 7; n++; if (!(c & 0x80)) return { value: v, bytes: n }; } return null; }
+
+// LZMA2 as xz uses it for a block: a sequence of chunks
+//   0x00                      end of the stream (and of the block's data)
+//   0x01 / 0x02               uncompressed data (0x01: reset the dictionary) - 2 bytes of size
+//   0x80..0xFF                LZMA: bits 4-0 give the top of the unpacked size (for 0xC0 and above), bit 5-6 the reset
+//       0x80..0x9F            reset the state, a new "props" byte (lc / lp / pb) follows
+//       0xE0..0xFF            reset everything (dictionary too)
+// then: unpacked size (16 bits), compressed size (16 bits), data
+function lzma2Decode(src, start, dictProp) {
+  const dictSize = dictProp >= 40 ? 0xFFFFFFFF : (2 | (dictProp & 1)) << ((dictProp >> 1) + 11);
+  const ringSize = Math.min(dictSize, 1 << 24);     // 16 MB is enough for a tar of a theme
+  const ring = new Uint8Array(ringSize); let rpos = 0;
+  const out = []; let outLen = 0;
+  let p = start, propsByte = -1, lc = 3, lp = 0, pb = 2, state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
+  let probs = null;
+
+  function makeProbs() {
+    const kNumLenToPosStates = 4, kNumAlignBits = 4, kEndPosModelIndex = 14, kNumFullDistances = 1 << (kEndPosModelIndex >> 1);
+    probs = {
+      lit: new Uint16Array(0x300 * (1 << (lc + lp))).fill(1024),
+      isMatch: new Uint16Array(12 * 16).fill(1024), isRep: new Uint16Array(12).fill(1024),
+      isRepG0: new Uint16Array(12).fill(1024), isRepG1: new Uint16Array(12).fill(1024), isRepG2: new Uint16Array(12).fill(1024),
+      isRep0Long: new Uint16Array(12 * 16).fill(1024),
+      posSlot: new Uint16Array(kNumLenToPosStates * 64).fill(1024),
+      specPos: new Uint16Array(kNumFullDistances - kEndPosModelIndex).fill(1024),
+      align: new Uint16Array(1 << kNumAlignBits).fill(1024),
+      len: new Uint16Array(2 + (8 << 2) + (4 * 2 + (8 << 2))).fill(1024),   // the length coder: 2 + 8 * 4 choices, then the low bits
+    };
+  }
+  // one LZMA chunk: a range decoder over the chunk's bytes
+  function rangeDecode(data, dataLen, outLimit, outChunks) {
+    const rc = { pos: 1, range: 0xFFFFFFFF, code: 0 };
+    for (let i = 0; i < 4; i++) rc.code = ((rc.code * 256) + (data[rc.pos++] | 0)) >>> 0;
+    const norm = () => { if (rc.range < 0x01000000) { rc.range = (rc.range * 256) >>> 0; rc.code = ((rc.code * 256) + (rc.pos < dataLen ? (data[rc.pos++] | 0) : 0)) >>> 0; } };
+    const bit = (arr, i) => { const pr = arr[i]; const bound = (rc.range >>> 11) * pr; let b;
+      if (rc.code < bound) { rc.range = bound; arr[i] = pr + ((2048 - pr) >>> 5); b = 0; } else { rc.range = (rc.range - bound) >>> 0; rc.code = (rc.code - bound) >>> 0; arr[i] = pr - (pr >>> 5); b = 1; }
+      norm(); return b; };
+    const bittree = (arr, base, bits) => { let sym = 1; for (let i = 0; i < bits; i++) sym = (sym << 1) | bit(arr, base + sym); return sym - (1 << bits); };
+    const bittreeRev = (arr, base, bits) => { let sym = 1, r = 0; for (let i = 0; i < bits; i++) { const b = bit(arr, base + sym); sym = (sym << 1) | b; r |= b << i; } return r; };
+    const direct = (n) => { let r = 0; for (let i = 0; i < n; i++) { rc.range >>>= 1; let b = 0; if (rc.code >= rc.range) { rc.code = (rc.code - rc.range) >>> 0; b = 1; } norm(); r = (r * 2 + b) >>> 0; } return r; };
+    const lenDecode = (arr, base, posState) => {
+      const sym = bit(arr, base) ? (bit(arr, base + 1) ? 16 + bittree(arr, base + 2 + (posState << 3) + 128, 8) : 8 + bittree(arr, base + 2 + (posState << 3), 3)) : bittree(arr, base + 2 + (posState << 3), 3);
+      return sym;
+    };
+    const posMask = (1 << pb) - 1;
+    let limit = outLimit, done = 0, curChunk = [];
+    const put = (b) => { ring[rpos] = b; rpos = (rpos + 1) & (ringSize - 1); };
+    const get = (dist) => ring[(rpos - dist - 1) & (ringSize - 1)];
+    while (done < limit) {
+      const posState = done & posMask;
+      if (!bit(probs.isMatch, (state << 4) + posState)) {
+        // literal: the context is the previous byte's top bits (lc / lp), the bittree over the literal probabilities
+        const prev = done > 0 ? ring[(rpos - 1) & (ringSize - 1)] : 0;
+        const litCtx = ((done & ((1 << lp) - 1)) << lc) + (prev >> (8 - lc));
+        const base = 0x300 * litCtx;
+        let sym = 1;
+        if (state >= 7) { let matchByte = get(rep0); do { const mbit = (matchByte >>> 7) & 1; matchByte <<= 1; const b = bit(probs.lit, base + 0x100 + (mbit << 8) + sym); sym = (sym << 1) | b; if (b !== mbit) break; } while (sym < 0x100); }
+        while (sym < 0x100) sym = (sym << 1) | bit(probs.lit, base + sym);
+        const b = sym & 0xff; put(b); curChunk.push(b); done++;
+        state = state < 4 ? 0 : state < 10 ? state - 3 : state - 6;
+      } else {
+        let len;
+        if (bit(probs.isRep, state)) {
+          if (!bit(probs.isRepG0, state)) {
+            if (!bit(probs.isRep0Long, (state << 4) + posState)) { state = state < 7 ? 9 : 11; const b = get(rep0); put(b); curChunk.push(b); done++; continue; }
+          } else { let d;
+            if (!bit(probs.isRepG1, state)) d = rep1; else { if (!bit(probs.isRepG2, state)) d = rep2; else { d = rep3; rep3 = rep2; } rep2 = rep1; } rep1 = rep0; rep0 = d; }
+          len = lenDecode(probs.len, 2 + 8 * 4 + 4 * 2, posState) + 2;
+          state = state < 7 ? 8 : 11;
+        } else {
+          rep3 = rep2; rep2 = rep1; rep1 = rep0;
+          len = lenDecode(probs.len, 0, posState) + 2;
+          state = state < 7 ? 7 : 10;
+          const lenState = len - 2 < 4 ? len - 2 : 3;
+          const slot = bittree(probs.posSlot, lenState * 64, 6);
+          if (slot < 4) rep0 = slot;
+          else { const nd = (slot >> 1) - 1; rep0 = (2 | (slot & 1)) << nd;
+            if (slot < 14) rep0 += bittreeRev(probs.specPos, rep0 - slot, nd); else { rep0 += direct(nd - 4) << 4; rep0 += bittreeRev(probs.align, 0, 4); } }
+          if (rep0 === 0xFFFFFFFF) break;             // the end marker
+        }
+        for (let i = 0; i < len && done < limit; i++) { const b = get(rep0); put(b); curChunk.push(b); done++; }
+      }
+      if (curChunk.length > 65536) { for (let i = 0; i < curChunk.length; i += 65536) outChunks.push(new Uint8Array(curChunk.slice(i, i + 65536))); curChunk = []; }
+    }
+    if (curChunk.length) outChunks.push(new Uint8Array(curChunk));
+    return { read: rc.pos, out: done };
+  }
+  while (p < src.length) {
+    const c = src[p++];
+    if (c === 0x00) break;                            // end of the LZMA2 stream: this is where the block's data ends
+    if (c === 0x01 || c === 0x02) {
+      const len = (src[p] << 8) | src[p + 1]; p += 2;
+      if (c === 0x01 || probs === null) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null; lc = 3; lp = 0; pb = 2; }
+      const d = src.subarray(p, p + len); p += len;
+      for (let i = 0; i < d.length; i++) { ring[rpos] = d[i]; rpos = (rpos + 1) & (ringSize - 1); }
+      out.push(d); outLen += d.length;
+      continue;
+    }
+    if (c < 0x80) { log("SnowBoard: xz: bad LZMA2 control byte " + c); return null; }
+    const u16 = (src[p] << 8) | src[p + 1], c16 = (src[p + 2] << 8) | src[p + 3]; p += 4;
+    // the control byte: bits 7..5 = 1 (0b1xx is the lzma chunk), the reset depends on bits 6..5 (0,1,2,3):
+    //   0x80..0x9F (reset 0/1): unpacked size = u16; 0xA0..0xBF (reset 2): same, props follow; 0xC0..0xFF (reset 3
+    //   when bits 6..5 are 3, i.e. 0xE0..0xFF): the top of the unpacked size is in bits 4..0
+    const reset = (c >> 5) & 3;
+    let unpacked, compressed;
+    if (c >= 0xC0) { unpacked = ((c & 0x1f) << 16) + u16 + 1; compressed = c16 + 1; } else { unpacked = u16; compressed = c16 + 1; }
+    if (reset === 3) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; lc = 3; lp = 0; pb = 2; probs = null; }
+    if (reset === 2) { state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null; }
+    if (reset === 1) { state = 0; rep0 = rep1 = rep2 = rep3 = 0; }
+    if (reset === 2 || reset === 3) { const pr = src[p++]; lc = pr % 9; lp = Math.floor((pr / 9) % 5); pb = Math.floor(pr / 45); propsByte = pr; }
+    if (probs === null) makeProbs();
+    const data = src.subarray(p, p + compressed); p += compressed;
+    const chunks = [];
+    const r = rangeDecode(data, compressed, unpacked, chunks);
+    if (r.out !== unpacked) { log("SnowBoard: xz: chunk size " + r.out + " != " + unpacked); return null; }
+    for (const ch of chunks) { out.push(ch); outLen += ch.length; }
+  }
+  const all = new Uint8Array(outLen); let o = 0; for (const c of out) { all.set(c, o); o += c.length; }
+  return { out: all, end: p };
+}
+
 function namesFromListing(text) {
   const out = [];
   if (!text) return out;
@@ -92,14 +449,33 @@ function namesFromListing(text) {
 }
 
 function loadTheme() {
+  if (loading) return;
+  // a .deb of a theme (its bytes pasted, or its address) wins over the folder
+  const debPasted = prefStr("themeDeb").trim(), debURL = prefStr("themeDebURL").trim();
+  if (debPasted.length > 64 || debURL) {
+    loading = true;
+    // the unpacking is synchronous and can take a second on a big package: off the hook
+    after(0, () => { try { loadFromDeb(debURL); } finally { loading = false; } });
+    return;
+  }
   const url = prefStr("themeURL").trim();
   if (!url) { log("SnowBoard: no theme URL"); return; }
-  if (loading) return;
   loading = true;
   pendingBase = url.replace(/\/+$/, "/");
   pendingNames = null;
   // off the hook: the fetch is synchronous NSData and a theme is tens of files (a few hundred ms each)
   after(0, () => { if (loading) spill(400); });
+}
+function loadFromDeb(debURL) {
+  try {
+    const got = readDebImages();
+    if (!got || !Object.keys(got).length) { log("SnowBoard: .deb: no theme images in it"); return; }
+    for (const k in got) images[k] = got[k];
+    themeName = (debURL.split("/").filter(Boolean).pop() || "theme.deb").replace(/\.[^.]+$/, "") || "theme.deb";
+    themeLog = Object.keys(got).length + " image(s) from .deb";
+    log("SnowBoard: theme " + themeName + ": " + Object.keys(got).length + " image(s) from the .deb");
+    applyAll(true); renderPreview();
+  } catch (e) { log("SnowBoard: .deb: " + e); }
 }
 // the names a theme can have, when the server gives no listing to read them from
 const KNOWN_IMAGES = ["AppIcon@3x.png", "AppIcon@2x.png", "AppIcon.png", "AppIconMask@3x.png", "AppIconMask@2x.png",
@@ -216,12 +592,74 @@ function applyNamed(clsName, imageNames) {
   }
 }
 
+// ---------------------------------------------------------------- the icons' corners
+// Every SBIconView is a view of a rounded square: its icon image view sits inside it. The radius the user asks
+// for is put on the icon image view's layer (cornerRadius + masksToBounds) and, if the view has a class mask
+// (SBIconMaskImageView, the shape of the icon), on that too - so the parts of an icon image that reach past the
+// rounded square are cut away. The values the views had are kept, to put them back when the setting is 0 or the
+// tweak is switched off. SBIconView itself is left alone (its layer also carries the selection, the badge and the
+// press-scale animation).
+function cornersFor(iconView) {
+  let key = "";
+  try { key = String(iconView.call("hash")); } catch (e) {}
+  if (!key) return null;
+  return key;
+}
+function applyCorners(iconView) {
+  const radius = cornerRadius();
+  const key = cornersFor(iconView); if (!key) return;
+  const iv = iconImageLayerOf(iconView); if (!iv) return;
+  let c = corners[key];
+  if (!c) {
+    const layer = iv.layer();
+    c = corners[key] = { layer: layer, was: null, radius: 0, iv: iv };
+    try { c.was = { corner: Number(layer.call("cornerRadius")) || 0, masks: !!layer.call("masksToBounds") }; } catch (e) { c.was = { corner: 0, masks: false }; }
+  }
+  if (c.radius === radius) return;
+  try {
+    if (radius <= 0) {
+      // back to what the view had
+      c.layer.call("setCornerRadius:", c.was.corner);
+      c.layer.call("setMasksToBounds:", c.was.masks);
+    } else {
+      c.layer.call("setCornerRadius:", radius);
+      c.layer.call("setMasksToBounds:", true);
+    }
+    c.radius = radius;
+  } catch (e) { log("SnowBoard: corner: " + e); }
+}
+// the layer the icon's picture is drawn in: the icon image view's own layer (a UIImageView's image is its layer's
+// contents), not the container's
+function iconImageLayerOf(iconView) {
+  let iv = null;
+  try { if (iconView.call("respondsToSelector:", "iconImageView")) iv = iconView.call("iconImageView"); } catch (e) {}
+  if (!iv) for (const s of subviewsOf(iconView)) if (classOf(s).indexOf("SBIconImageView") >= 0) { iv = s; break; }
+  if (!iv) return null;
+  try {
+    if (iv.call("respondsToSelector:", "imageView")) { const x = iv.call("imageView"); if (x) return x; }
+    if (iv.call("respondsToSelector:", "addImageView")) { const x = iv.call("addImageView"); if (x) return x; }
+  } catch (e) {}
+  return iv;
+}
+function restoreCorners() {
+  for (const k in corners) {
+    const c = corners[k];
+    if (c && c.layer && c.was) { try { c.layer.call("setCornerRadius:", c.was.corner); c.layer.call("setMasksToBounds:", c.was.masks); } catch (e) {} }
+    delete corners[k];
+  }
+}
+
 function applyAll(force) {
   if (!active) return;
   if (prefBool("showIcons")) {
     for (const v of views("SBIconView") || []) {
       try { if (force || v.call("window")) applyIconView(v); } catch (e) {}
       try { if (prefBool("showMask") && (force || v.call("window"))) applyMask(v); } catch (e) {}
+    }
+  }
+  if (prefBool("roundCorners")) {
+    for (const v of views("SBIconView") || []) {
+      try { if (force || v.call("window")) applyCorners(v); } catch (e) {}
     }
   }
   try { if (prefBool("showDock")) applyNamed("SBDockView", ["Dock@3x.png", "Dock@2x.png"]); } catch (e) {}
@@ -235,6 +673,7 @@ function restoreAll() {
     if (s && s.target && s.was !== undefined && s.was !== null) { try { s.target.call("setImage:", s.was); } catch (e) {} }
     delete slots[k];
   }
+  restoreCorners();
 }
 
 // ---------------------------------------------------------------- preview of the composed theme
