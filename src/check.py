@@ -35,6 +35,7 @@ function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? 
 # a stand-in for SpringBoard: an object whose every message works and returns another stand-in
 STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
+const HOSTS = [];                                // the stand-in objects, so a probe can hand the script real views
 const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
 const HIDDEN = { seen: [] };                     // alpha/visibility changes the script made (it must hide the stock date)
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
@@ -59,16 +60,16 @@ function arity_of(name) {
   let n = 0; for (let i = 0; i < name.length; i++) if (name[i] === ":") n++;
   return (name.slice(-1) === "_" && n === 0) ? 1 : n;      // setFoo_ (the "_" form) takes one argument
 }
-function host(cls) {
+function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
-  return new Proxy(fn, {
+  const o = new Proxy(fn, {
     get(t, k) {
       if (k === "toString") return () => "host(" + cls + ")";      // String(obj) in the script
       if (k === "class") return () => cls;
       if (k === "bounds" || k === "frame") return () => [0, 0, 393, 852];
       if (k === "window") return () => host("w");
-      if (k === "subviews") return () => [];
-      if (k === "superview") return () => host("super");
+      if (k === "subviews") return () => subs || [];
+      if (k === "superview") return () => superview || host("super");
       if (k === "respondsToSelector_") return () => true;
       if (k === "text") return () => "";
       if (k === "alpha") return () => 1;
@@ -79,6 +80,8 @@ function host(cls) {
     },
     apply() { return host("r"); },
   });
+  HOSTS.push(o);
+  return o;
 }
 function __send(t, s, a) {
   const want = arity_of(s);
@@ -102,12 +105,33 @@ function __gone(o, s, a) {}
 function __log(s) { LINES.push(String(s)); }
 """
 
-def dry_run(node, script, prefs):
+# a look at the script's own hideStockTime against views laid out the way iOS 18+ lays out the lock screen:
+# the date view (-SBFLockScreenDateView) holds a container, the container holds the time's image view, whose
+# subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string view. It must
+# hide all five of those (hidden + alpha 0 each) and not look at anything else. Run after the hooks.
+HIDE_PROBE = r"""
+IMAGES.set = 0;
+const glyphLabel = host("_UILegibilityLabel", [], host("SBFLegibilityView"));
+const timeImage = host("UIImageView", [glyphLabel], host("UIView"));
+const dateLabel = host("UILabel", [], host("_SBFLockScreenDateStringView"));
+const dateString = host("_SBFLockScreenDateStringView", [dateLabel], host("SBFLockScreenDateView"));
+const container = host("UIView", [timeImage], host("SBFLockScreenDateView"));
+const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
+const before = HIDDEN.seen.length;
+hideStockTime(dateView);
+const changed = HIDDEN.seen.length - before;
+if (changed !== 10) throw new Error("hideStockTime made " + changed + " changes, expected 10 (hidden + alpha 0: the container, its time image and glyph label, the date label and its string view)");
+"""
+
+def dry_run(node, script, prefs, probe=None):
+    # probe (a string of JS run after the hooks, with HOSTS, HIDDEN and IMAGES in reach) is an optional look
+    # at the script's own functions against views that are laid out like a lock screen's
     code = PRELUDE + STANDIN.replace("__PREFS__", json.dumps(prefs)) + "\n" + script + r"""
 ;
 if (HOOKS.length < 3) throw new Error("no hooks were registered");
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
 for (const [t, f] of TIMERS) f();
+""" + (probe or "") + r"""
 process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, hidden: HIDDEN.seen.length, lines: LINES}) + "\n");
 """
     tmp = os.path.join(ROOT, "src", ".dryrun.js")
@@ -215,6 +239,8 @@ def main():
             if not is_template:
                 check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
             check(res.get("hidden", 0) > 0, "dry run: %d alpha/hidden change(s) hid the stock date and time" % res.get("hidden", 0))
+            rp = dry_run(node, runnable, base, HIDE_PROBE)
+            check(rp.returncode == 0, "dry run: the stock date and time beside and inside the date view are hidden" + ("" if rp.returncode == 0 else " (" + (rp.stderr.strip().splitlines()[-1] if rp.stderr.strip() else "failed") + ")"))
         for style in ("Static", "Animated"):
             prefs2 = dict(base); prefs2.update({"style": style, "scale": 1.3, "yOffset": -20, "timeFormat": "12-Hour"})
             r = dry_run(node, runnable, prefs2)

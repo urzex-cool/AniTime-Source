@@ -125,10 +125,9 @@ function makeClock(host) {
   // if jinsb goes away (killed, or SpringBoard respawned), SpringBoard's own clock comes back: one message,
   // on the container view - nothing dead stays on screen keeping a stale time
   try { whenGone(view, "setHidden:", 1); } catch (e) {}
-  const clock = {
+  return {
     host: host, view: view, slots: slots, colon: colon, lastTime: null, running: false, size: null,
     stockHidden: false,                          // the stock date and time were found and hidden
-    looked: 0,                                   // how many layouts looked for them without finding any (a few tries, then it stays quiet)
   };
 }
 
@@ -189,15 +188,13 @@ function clockIndexFor(host) {
 // Everything the container holds besides our clock view - the stock time and the date ("Чт 31 дек.") - is
 // hidden, not removed (Apple's layout still uses it). Only the clock shows.
 // What the lock screen draws there (iOS 18+): the time is a _UILegibilityLabel's glyphs in a UIImageView,
-// the date a UILabel (possibly inside a _SBFLockScreenDateStringView). Those are looked for by name as well,
-// because the date can sit a level down or in a sibling of the date view, not only among its own subviews.
+// the date a UILabel, possibly inside a _SBFLockScreenDateStringView. They are looked for by name as well,
+// because the date can sit a level down, or beside the date view rather than in it.
 function isStockText(v) {
   let name = "";
   try { name = String(v.class()); } catch (e) {}
   return name.indexOf("UIImageView") >= 0 || name.indexOf("Label") >= 0 || name.indexOf("DateString") >= 0;
 }
-// The class of a view, for the log: the tweak says what it hid and what it found beside the date view, so a
-// lock screen that still shows its date tells which views to hide next.
 function classOf(v) { try { return String(v.class()); } catch (e) { return "?"; } }
 function hideOne(v) {
   try { if (!v.hidden) v.setHidden_(true); } catch (e) {}
@@ -214,11 +211,10 @@ function hideStockTime(host) {
       hideOne(v);
       any = true;
     }
-    // the date and the time a level down: _UILegibilityLabel inside the time's image view, the date label
-    // inside its string view - hidden by name, only when the name says it is text
+    // one level down: the time's glyph label inside its image view, the date label inside its string view
     for (let i = 0; i < subs.length; i++) {
-      const v = subs[i], inner = [];
-      try { inner = v.subviews() || []; } catch (e) {}
+      const inner = [];
+      try { inner = subs[i].subviews() || []; } catch (e) {}
       for (let k = 0; k < inner.length; k++) {
         if (!inner[k] || !isStockText(inner[k])) continue;
         try { if (inner[k].tag() === CLOCK_TAG) continue; } catch (e) {}
@@ -226,7 +222,7 @@ function hideStockTime(host) {
         any = true;
       }
     }
-    // the container's neighbours: the stock date and time can be laid out beside the date view rather than in it
+    // the date view's neighbours: the stock date and time can be laid out beside it instead of in it
     let parent = null;
     try { parent = host.call("superview"); } catch (e) {}
     const sibs = parent ? (parent.subviews() || []) : [];
@@ -237,7 +233,7 @@ function hideStockTime(host) {
       const inner = [];
       try { inner = v.subviews() || []; } catch (e) {}
       for (let k = 0; k < inner.length; k++) {
-        if (inner[k] && isStockText(inner[k])) { hideOne(inner[k]); any = true; }
+        if (inner[k] && inner[k].tag() !== CLOCK_TAG && isStockText(inner[k])) { hideOne(inner[k]); any = true; }
       }
     }
   } catch (e) {}
@@ -252,6 +248,8 @@ function clockFor(host) {
     clocks.push(c);
     i = clocks.length - 1;
     log("AniTime: clock made on " + host.class() + " (" + clocks.length + " in all)");
+    // what the date view holds and what stands beside it, by class: the log says which views the tweak
+    // met, so a lock screen that still shows its date tells what to hide next
     const names = [];
     try { const subs = host.subviews() || []; for (let k = 0; k < subs.length; k++) names.push(classOf(subs[k])); } catch (e) {}
     let par = null; try { par = host.call("superview"); } catch (e) {}
@@ -267,7 +265,7 @@ function clockFor(host) {
   if (resized) { c.size = size; try { c.view.setFrame_(host.bounds()); } catch (e) {} }
   if (c.view.hidden) { try { c.view.setHidden_(false); } catch (e) {} }
   if (!c.running) { c.running = true; c.lastTime = null; }
-  if (!c.stockHidden && c.looked < 8) { if (hideStockTime(host)) c.stockHidden = true; else c.looked++; }
+  if (!c.stockHidden) c.stockHidden = hideStockTime(host);
   if (resized) layoutClock(c);
   if (resized || c.lastTime === null) updateClock(c, false);
   return c;
@@ -341,7 +339,7 @@ function applyAll() {
       for (let i = 0; i < 4; i++) setSprite(c.slots[i], i);
       setSprite(c.colon, "colon");
       c.lastTime = null;
-      c.stockHidden = false; c.looked = 0;       // look for the stock views again
+      c.stockHidden = false;                     // hideStockTime looks again
       layoutClock(c);
       updateClock(c, false);
     } catch (e) { log("AniTime apply: " + e); }
