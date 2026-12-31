@@ -211,7 +211,7 @@ function hideStockTime(host) {
   }
   function hide(v) {
     let hidden = false;
-    try { hidden = !!v.hidden; } catch (e) {}
+    try { hidden = !!v.hidden(); } catch (e) {}
     if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
     try { v.setAlpha_(0); } catch (e) {}
   }
