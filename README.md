@@ -83,6 +83,35 @@ The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDe
 
 `src/sb_check.py` is its check (the manifest, `node --check`, and a dry run against stand-ins for the bridge).
 
+## CloseAll (closes every app of the app switcher), ported too
+
+The jailbreak tweak **CloseAll 1.0.0** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
+`src/closeall.js` + `src/closeall.json`.
+
+* **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the app
+  switcher's own view (the topmost view above a card, else `SBMainSwitcherViewController`'s view), inside a pill or
+  `_UIBackdropView` when the system still has it, so it comes and goes with the switcher.
+* **Close.** A tap closes every app of the switcher that is not locked and is not the one playing now
+  (`SBMainSwitcherControllerCoordinator -_deleteAppLayoutsMatchingBundleIdentifier:`, falling back to
+  `SBMainSwitcherViewController`). When there is nothing to close the button shakes, as the original does.
+* **Lock.** Swipe down on an app's card in the switcher to lock or unlock it: the card gets a lock badge (a 35 pt
+  circle with `lock.fill` above its top left) and the app is kept by Close. The app playing now
+  (`SBMediaController`) is kept too. The locked apps are remembered between resprings in SpringBoard's own user
+  defaults (`com.urzex.closeall.locks`); the `resetLocks` setting clears them.
+* **Suggestions** (`SBSwitcherAppSuggestionViewController`) are hidden, and the switcher's cards are made smaller
+  (`SBAppSwitcherSettings -deckSwitcherPageScale` × 0.97, 0.87 on a 320 pt wide screen, and +30 pt of spacing).
+* **What a script cannot do.** A block and a C function cannot be given to SpringBoard from a script, so there is
+  no target-action for the button and no sound: taps and swipes are read in `-[UIWindow sendEvent:]` (the touch
+  still goes on), as ControlCenter18 does; the badge has no animation.
+* **The cards of iOS 27** are `SBFluidSwitcherItemContainer` views (`SBFluidSwitcherItemContainer` with its
+  `appLayout`; `SBReusableSnapshotItemContainer` / `SBAppSwitcherPageView` are asked for too). Every hook checks
+  that its class exists first and logs what it found, so a missing class only means a missing part.
+
+Settings: `buttonTitle`, `lockNowPlaying`, `hideSuggestions`, `shrinkCards`, `resetLocks`. `src/ca_check.py` is its
+check: the manifest, `node --check`, and a dry run against a stand-in SpringBoard with cards, app layouts, the
+touch stream and user defaults — the button's place and title, the badge, the swipe down, Close with the locked
+and playing apps, and the tweak's switch off and on.
+
 ## Repository
 
 ```
@@ -93,6 +122,9 @@ src/
   snowboard.js             SnowBoard for jinsb (the theming engine): the script
   snowboard.json           its package (prefs: themeURL, showIcons, showMask, showDock, showBadge, showDots, preview)
   sb_check.py              the checks for SnowBoard (manifest, syntax, a dry run)
+  closeall.js              CloseAll for jinsb (the app switcher): the script
+  closeall.json            its package (prefs: buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks)
+  ca_check.py              the checks for CloseAll (manifest, syntax, a dry run)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)

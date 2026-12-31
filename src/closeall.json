@@ -1,0 +1,16 @@
+{
+  "id": "com.nahtedetihw.closeall",
+  "name": "CloseAll",
+  "version": "1.0.0",
+  "author": "ETHN (nahtedetihw) · port for jinsb",
+  "section": "Multitasking",
+  "description": "CloseAll (com.nahtedetihw.closeall) for the App Switcher, ported to jinsb for iOS 27.0 - 27.2.x: a Close button in the top right corner of the app switcher closes every app in it at once. An app is kept by locking it (swipe down on its card in the switcher; a lock badge shows on the card) or by being the one that is playing now. The app switcher's suggestions are hidden and its cards are made a little smaller, as the original tweak does.",
+  "prefs": [
+    { "key": "buttonTitle", "title": "The Close button's text", "kind": "text", "default": "Close" },
+    { "key": "lockNowPlaying", "title": "Keep the app that is playing now", "kind": "switch", "default": true },
+    { "key": "hideSuggestions", "title": "Hide the app switcher's suggestions", "kind": "switch", "default": true },
+    { "key": "shrinkCards", "title": "Smaller cards in the app switcher", "kind": "switch", "default": true },
+    { "key": "resetLocks", "title": "Clear the locked apps (change this text to clear them)", "kind": "text", "default": "" },
+    { "key": "", "kind": "note", "title": "CloseAll is the jailbreak tweak CloseAll by ETHN (iOS 15-16) as a script tweak: the switcher's cards are SBFluidSwitcherItemContainer views of iOS 27, the button and the swipe down on a card are read in SpringBoard's -[UIWindow sendEvent:], and the locked apps are kept in SpringBoard's own user defaults between resprings. The tweak's switch in the Tweaks tab turns it off (the button and the lock badges go away)." }
+  ]
+}
