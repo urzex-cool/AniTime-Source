@@ -88,7 +88,7 @@ function viewClass() {
 }
 const StandView = viewClass();
 const PresenterView = viewClass();
-function newPresenterView(bid) { const v = new PresenterView(); v.bid = bid; return v; }
+function newPresenterView(bid) { const v = new PresenterView(); v.bid = bid; return wrap(v); }
 class StandPresenter {
   constructor(sid, bid) { this.sid = sid; this.bid = bid; this.active = false; this.dead = false; }
   activate() { this.active = true; return this; }
@@ -102,8 +102,8 @@ function sceneFor(bid) {
   if (!SCENES[bid]) {
     SCENES[bid] = {
       identifier: () => "scene." + bid,
-      uiPresentationManager: () => ({
-        createPresenterWithIdentifier_: (sid) => { const p = new StandPresenter(sid, bid); PRESENTERS.push(p); return p; }
+      uiPresentationManager: () => wrap({
+        createPresenterWithIdentifier_: (sid) => { const p = wrap(new StandPresenter(sid, bid)); PRESENTERS.push(p); return p; }
       })
     };
   }
@@ -118,16 +118,29 @@ const CLASSES = {
     objectForKey_: (k) => DEFAULTS[k] === undefined ? null : DEFAULTS[k],
     removeObjectForKey_: (k) => { delete DEFAULTS[k]; return true; }
   }) },
-  UIView: { alloc: () => new StandView() },
-  UIWindow: { alloc: () => new StandView() },
-  UILabel: { alloc: () => new StandView() },
+  UIView: { alloc: () => wrap(new StandView()) },
+  UIWindow: { alloc: () => wrap(new StandView()) },
+  UILabel: { alloc: () => wrap(new StandView()) },
   UIColor: { call: (sel, a, b) => ({ sel: sel, white: a, alpha: b }) },
   UIFont: { call: (sel, size) => ({ sel: sel, size: size }) }
 };
 // jinsb: a class answers .call(sel, ...args); an object answers its selector as a method (obj.foo_())
 // and .call(sel, ...args) as well (ControlCenter18 uses it on instances).
-function cls(name) { const C = CLASSES[name]; if (!C) return null; C.call = (sel, ...a) => (C[sel] ? C[sel](...a) : null); return C; }
-Object.prototype.call = function (sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; };
+function cls(name) { const C = CLASSES[name]; if (!C) return null; bind(name); return C; }
+function bind(clsName) {
+  const C = CLASSES[clsName];
+  if (!C || C.__b) return;
+  C.__b = true;
+  C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; };
+}
+function wrap(x) {
+  if (!x || typeof x !== "object") return x;
+  if (x.__w) return x;
+  const w = Object.create(x);
+  w.__w = true;
+  w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
+  return w;
+}
 """
 
 TESTS = r"""
@@ -154,6 +167,7 @@ ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 problems.push("counts " + JSON.stringify({ D: Object.keys(DEFAULTS), P: PRESENTERS.length, W: WINDOWS.length, S: Object.keys(SCENES) }));
+problems.push("log " + LOGS.filter((l) => l.indexOf("host") >= 0 || l.indexOf("fallback") >= 0).slice(0, 6).join(" || "));
 
 let r = root();
 ok(!!r, "the split window was not created");
