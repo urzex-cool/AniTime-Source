@@ -23,13 +23,9 @@
 // runs in SpringBoard's bridge only): themes are not put into app bundles (an app started from its own icon still
 // shows its own image), and the Settings app, Control Center, status bar, respring logo, sounds, fonts, share
 // sheet and widget extensions have no views here to change.
-// What cannot be done from a script (SnowBoard is compiled into every process on a jailbroken device; a script
-// runs in SpringBoard's bridge only): themes are not put into app bundles (an app started from its own icon still
-// shows its own image), and the Settings app, Control Center, status bar, respring logo, sounds, fonts, share
-// sheet and widget extensions have no views here to change.
 //
 // Settings (package.json "prefs"): themeURL, themeDebURL, themeDeb, reload, showIcons, showMask, showDock,
-// showBadge, showDots, cornerRadius, preview.
+// showBadge, showDots, roundCorners, cornerRadius, preview.
 
 const images = {};                               // theme image name -> base64 (AppIcon@3x.png, AppIconMask@2x.png, ...)
 let active = true, loading = false, themeName = "", themeLog = "";
