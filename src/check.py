@@ -64,6 +64,8 @@ function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
   const o = new Proxy(fn, {
     get(t, k) {
+      // the view's own answers are real values: a subview list, a class name, a frame. What the script
+      // sends to a view is counted in __send, and answers as the receiver of the message
       if (k === "__cls") return cls;                              // what the object is, for the log
       if (k === "toString") return () => "host(" + cls + ")";      // String(obj) in the script
       if (k === "class") return () => cls;
