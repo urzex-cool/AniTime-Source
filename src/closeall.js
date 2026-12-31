@@ -1,4 +1,4 @@
-// CloseAll 1.1.3 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
+// CloseAll 1.1.4 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
 // (github.com/nahtedetihw/CloseAll, com.nahtedetihw.closeall, iOS 15-16) ported to jinsb as a script tweak for
 // iOS 27.0 - 27.2.x.
 //
@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.1.3";
+const CA_VERSION = "1.1.4";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -610,8 +610,9 @@ function cardVisible(card, np) {
   return { vis: false, dehydrated: false };
 }
 // Show the button while a card is on the screen; hide it otherwise. Called from the tick and after card events.
+// Returns true when the button is to be shown.
 function refreshVisibility(optimistic) {
-  if (!st.active) return;
+  if (!st.active) return false;
   const np = nowPlayingCached();
   let vis = false, dehydrated = false, sawCard = false, inWin = false;
   for (const h in st.cardObj) {
@@ -625,14 +626,16 @@ function refreshVisibility(optimistic) {
     if (res.vis) { vis = true; break; }
     if (res.dehydrated) dehydrated = true;
   }
-  // (no card was hit-tested, but one is there as the "dehydrated" snapshot the system makes: the switcher is on
-  // screen - see below, trust it as well)
+  // a card that just came into the window is not laid out yet (its frame is still empty): the switcher is there
+  if (!vis && optimistic && inWin) vis = true;
   if (!vis && dehydrated) vis = true;
-  if (!vis && optimistic && inWin && st.button) vis = true;      // a card just came in: show now, the tick hides it if it is not there
   if (vis) {
-    if (!st.button) return;
+    if (!st.button) return true;
     if (!st.visible) { showButton(); calog("switcher on screen"); }
-  } else if (st.switcherOpen || st.visible) { hideButton(); calog("switcher gone"); }
+    return true;
+  }
+  if (st.switcherOpen || st.visible) { hideButton(); calog("switcher gone"); }
+  return false;
 }
 // One look at the view the cards live in, into the app's log: the classes above a card and what -switcherInfo finds.
 function dumpChain(card) {
@@ -812,7 +815,14 @@ function drain() {
       try { dumpChain(last); } catch (e) {}
       attachButton(last);
     } else if (want) attachButton(null);
-    refreshVisibility(!!last || want);
+    // a card came into the window while the window was still hidden (the first frame of the switcher's opening):
+    // the show waits for the next look (the tick, a second, or the next card event), when the window is on screen
+    const onScreen = refreshVisibility(!!last || want);
+    if (onScreen && st.button && !st.buttonShown) {
+      let hidden = true;
+      try { const w0 = st.button.window(); hidden = !w0 || w0.isHidden(); } catch (e) {}
+      if (!hidden) showButton();
+    }
   } catch (e) { cawarn("button step: " + e); }
 }
 // The card's own event: it came into (or left) the window. Only this one - a hook on -layoutSubviews was called on

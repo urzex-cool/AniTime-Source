@@ -85,7 +85,7 @@ The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDe
 
 ## CloseAll (closes every app of the app switcher), ported too
 
-The jailbreak tweak **CloseAll 1.1.3** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
+The jailbreak tweak **CloseAll 1.1.4** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
 `src/closeall.js` + `src/closeall.json`.
 
 * **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the window
