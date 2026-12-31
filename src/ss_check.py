@@ -83,6 +83,7 @@ function viewClass() {
     for (const v of this.subviews) out = out.concat(v.labels());
     return out;
   };
+  SV.prototype.call = function (sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; };
   return SV;
 }
 const StandView = viewClass();
@@ -94,6 +95,7 @@ class StandPresenter {
   deactivate() { this.active = false; return this; }
   invalidate() { this.dead = true; return this; }
   presentationView() { if (!this.view) this.view = newPresenterView(this.bid); return this.view; }
+  call(sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; }
 }
 function sceneFor(bid) {
   if (!APPS[bid]) return null;
@@ -122,7 +124,10 @@ const CLASSES = {
   UIColor: { call: (sel, a, b) => ({ sel: sel, white: a, alpha: b }) },
   UIFont: { call: (sel, size) => ({ sel: sel, size: size }) }
 };
-function cls(name) { return CLASSES[name] || null; }
+// jinsb: a class answers .call(sel, ...args); an object answers its selector as a method (obj.foo_())
+// and .call(sel, ...args) as well (ControlCenter18 uses it on instances).
+function cls(name) { const C = CLASSES[name]; if (!C) return null; C.call = (sel, ...a) => (C[sel] ? C[sel](...a) : null); return C; }
+Object.prototype.call = function (sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; };
 """
 
 TESTS = r"""
@@ -148,8 +153,7 @@ function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
-problems.push("counts " + JSON.stringify({ D: Object.keys(DEFAULTS), P: PRESENTERS.length, W: WINDOWS.length, A: Object.keys(APPS), S: Object.keys(SCENES) }));
-problems.push("log tail " + LOGS.slice(-5).join(" || "));
+problems.push("counts " + JSON.stringify({ D: Object.keys(DEFAULTS), P: PRESENTERS.length, W: WINDOWS.length, S: Object.keys(SCENES) }));
 
 let r = root();
 ok(!!r, "the split window was not created");
