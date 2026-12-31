@@ -9,12 +9,12 @@ def main():
     if "SPRITE_DATA" not in script:
         sys.exit("refresh_repo: src/tweak.js is not the script this build expects")
     pkg = json.load(open(os.path.join(HERE, "package.json"), encoding="utf-8"))
-    cc = json.load(open(os.path.join(HERE, 'controlcenter.json'), encoding='utf-8'))
-    cc['script'] = open(os.path.join(HERE, 'controlcenter.js'), encoding='utf-8').read()
+    cc = json.load(open(os.path.join(HERE, 'controlcenter18.json'), encoding='utf-8'))
+    cc['script'] = open(os.path.join(HERE, 'controlcenter18.js'), encoding='utf-8').read()
     sb = json.load(open(os.path.join(HERE, 'snowboard.json'), encoding='utf-8'))
     sb['script'] = open(os.path.join(HERE, 'snowboard.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime, ControlCenter27, SnowBoard for jinsb",
+            "description": "AniTime, ControlCenter18, SnowBoard for jinsb",
             "packages": [dict(pkg, script=script), cc, sb]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
