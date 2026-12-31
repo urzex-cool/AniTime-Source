@@ -1,16 +1,17 @@
 {
   "id": "com.urzex.controlcenter18",
   "name": "ControlCenter18",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "urzex-cool · port of ControlCenter18 (evgeniy558) for jinsb",
   "section": "Control Center",
-  "description": "Пункт управления iOS 18 на iOS 27.0 – 27.2.x: круглые плитки, скруглённая панель, точки страниц и режим редактирования — поверх штатной сетки SpringBoard.",
+  "description": "Пункт управления iOS 18 на iOS 27.0 – 27.2.x: плоские плитки-карточки с матовым фоном, капсулы ползунков, скруглённая панель и точки страниц — поверх штатного Control Center.",
   "prefs": [
-    { "key": "circleTiles", "kind": "switch", "title": "Круглые плитки", "default": true },
+    { "key": "tileBlur", "kind": "choice", "title": "Фон плиток", "options": ["Тёмный", "Светлый", "Без фона"], "default": "Тёмный" },
+    { "key": "circleTiles", "kind": "switch", "title": "Круглые кнопки 1×1", "default": true },
     { "key": "pageDots", "kind": "switch", "title": "Точки страниц", "default": true },
     { "key": "hideLabels", "kind": "switch", "title": "Скрыть подписи модулей", "default": false },
-    { "key": "size", "kind": "slider", "title": "Размер плиток (%)", "min": 80, "max": 125, "step": 5, "default": 100 },
-    { "key": "editMode", "kind": "switch", "title": "Режим редактирования", "default": false },
-    { "kind": "note", "title": "Порт ControlCenter18 (evgeniy558) на jinsb. Пункт управления остаётся системным: твик меняет форму плиток, радиусы и точки, и всё возвращает при выключении." }
+    { "key": "size", "kind": "slider", "title": "Размер плиток (%)", "min": 80, "max": 120, "step": 5, "default": 100 },
+    { "key": "editMode", "kind": "switch", "title": "Режим редактирования (обводка плиток)", "default": false },
+    { "kind": "note", "title": "Порт ControlCenter18 (evgeniy558) на jinsb: штатные модули SpringBoard переоформляются в стиль iOS 18 — плоские карточки с ровной заливкой вместо Liquid Glass, круглые кнопки и капсулы ползунков. Выключение возвращает всё как было." }
   ]
 }

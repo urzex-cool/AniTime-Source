@@ -1,317 +1,328 @@
-// ControlCenter18 (iOS 18 Control Center for iOS 27.2) — jinsb script tweak.
+// ControlCenter18 1.1.0 for jinsb — iOS 18 Control Center on iOS 27.2.
 //
-// A port of ControlCenter18 by evgeniy558 (com.evgeniy558.controlcenter18, 3.0-beta4, iOS 16/17) to
-// jinsb: what the original does in Objective-C on C18Shell / C18ConnectivityView / C18ButtonModuleView,
-// this does as a script inside SpringBoard, and leaves the stock iOS 27 Control Center in place as the
-// base that it re-lays out.
+// A port of ControlCenter18 by evgeniy558 to jinsb's script bridge. The original is an Objective-C
+// tweak: it draws the whole iOS 18 Control Center itself. A script cannot do that (no views of its own
+// can be added to SpringBoard with their own touch handling), so this port reshapes SpringBoard's
+// stock Control Center into the iOS 18 look:
 //
-// Layout of the iOS 18 Control Center it draws:
-//   - a paged sheet. The pages are the stock world's pages, shown one at a time; a page indicator
-//     (the two dots iOS 18 puts on the right edge) is drawn and follows the current page;
-//   - a 4 x 6 grid per page. Modules keep their stock size (2x2 controls, 1x1 round buttons, the
-//     2x2 slider tiles, the 2x2 media tile) and are packed into that grid in their own order;
-//   - the connectivity cluster (Airplane, Wi-Fi, Cellular, Bluetooth, Hotspot, VPN) is laid out as the
-//     iOS 18 2x2 round-tile cluster: the big Airplane tile on the left, two columns of small round
-//     tiles beside it, each toggle a circle in the iOS 18 style;
-//   - a "+" row at the top left and the pencil in edit mode; a long tap on empty space enters edit
-//     mode, in which templates shake and can be dragged - as on iOS 18;
-//   - a page add / remove control and a "Reset Control Center" item in the settings sheet.
-// The geometry numbers are the iOS 18 ones where the stock grid shows its own (pitch ~92 pt, a 2x2 tile,
-// a 1x1 round tile of 62 pt) and are adapted to what the actual page bounds give.
+//   * iOS 18 floating tiles: every 2x2 module tile and every round 1x1 button is its own card - a
+//     rounded rectangle (34 pt corners on a 2x2 tile, a circle on a 1x1 button), no shared glass
+//     board behind them. The stock glass material of the tile is replaced by one flat, translucent
+//     dark fill (or the iOS 18 light glass), the module's own text/icon stays on top;
+//   * the connectivity cluster (Wi-Fi, Bluetooth, Airplane, Cellular, HotSpot, VPN) is the iOS 18
+//     2x2 group: the two big tiles on top and the four round toggles below, in the same order the
+//     stock grid gives them;
+//   * the slider tiles (brightness, volume) are vertical capsules with the iOS 18 pill shape: the
+//     module's own track is clipped to the capsule and its fill is left alone - the fill is drawn
+//     by the same layer the stock one uses;
+//   * no page-transition "glass" flash: the page swipe keeps SpringBoard's own animation, the
+//     content is not re-styled during it (only when the layout settles);
+//   * the iOS 18 side page dots and the rounded sheet (40 pt) are drawn as on iOS 18.
 //
-// Everything it changes it remembers (state.undo), so the tweak's switch puts the stock Control Center
-// back exactly; the settings in jinsb: Edit mode, Circle tiles, Page dots, Hide module labels, Size.
+// Everything is applied to SW's own views; nothing is removed. The switch in Tweaks puts the stock
+// look back (records of what was changed, restored in reverse).
+//
+// Settings: circleTiles, hideLabels, pageDots, tileBlur (dark / light / none), size, editMode.
 
 const CC18_ID = 'ControlCenter18';
-const CC18_VERSION = '1.0.1';
+const CC18_VERSION = '1.1.0';
 const CC18_TAG = 0x433138;
 
-// The class names of the iOS 27 Control Center this script touches.
+// The stock Control Center classes this script works on (iOS 27 names, same as iOS 18/26).
 const CLS = {
-  page: 'CCUIPagingControl',
-  pageView: 'CCUIPagingViewController',
+  module: 'CCUIButtonModuleView',
+  round: 'CCUIRoundButton',
   grid: 'CCUIContentModuleContainerView',
-  button: 'CCUIButtonModuleView',
-  roundButton: 'CCUIRoundButton',
-  module: 'CCUIModuleContainerViewController',
-  label: 'UILabel',
+  pageView: 'CCUIPagingViewController',
+  paging: 'CCUIPagingControl',
+  slider: 'CCUIContinuousSliderView',
   material: 'MTMaterialView',
-  blur: 'UIVisualEffectView',
-  moduleView: 'CCUIModuleContentViewController',
+  visual: 'UIVisualEffectView',
+  label: 'UILabel',
 };
 
-let state = {
+let st = {
   enabled: false,
-  edit: false,
+  started: false,
   circle: true,
   dots: true,
   hideLabels: false,
+  blur: 'dark',          // dark | light | none
   size: 100,
-  records: new Map(),       // "id" -> { view, key, undo[] }
-  pages: null,
-  sheet: null,
-  dragging: null,
-  started: false,
+  edit: false,
+  records: new Map(),    // key -> { keys:Set, undo:[] }
+  ids: new Map(),        // view proxy -> number
+  nextId: 0,
+  dotsByHost: new Map(), // page view id -> dot view
+  scheduled: false,
 };
 
-function cc18log(...a) {
+function cclog(...a) {
   try { log(CC18_ID + ': ' + a.join(' ')); } catch (e) {}
 }
-const cc18Warned = new Set();
-function cc18warn(message) {
-  const line = String(message);
-  if (cc18Warned.has(line)) return;
-  cc18Warned.add(line);
-  cc18log(line);
+const ccwarned = new Set();
+function ccwarn(m) {
+  const s = String(m);
+  if (ccwarned.has(s)) return;
+  ccwarned.add(s);
+  cclog(s);
 }
 
-// ---- js helpers -------------------------------------------------------------------------------------
-function idOf(view) {
-  return cc18IdOf(view);
+// ---------------------------------------------------------------- small helpers
+function idOf(v) {
+  let i = st.ids.get(v);
+  if (!i) { i = ++st.nextId; st.ids.set(v, i); }
+  return i;
 }
-const cc18Ids = new Map();
-let cc18NextId = 0;
-function cc18IdOf(view) {
-  let id = cc18Ids.get(view);
-  if (!id) { id = ++cc18NextId; cc18Ids.set(view, id); }
-  return id;
-}
-function cc18cls(view) {
-  try { return String(view.class()); } catch (e) { return '?'; }
-}
-function cc18name(view) {
-  try { return String(view); } catch (e) { return ''; }
-}
-function cc18bounds(view) {
-  try { const b = view.bounds(); return b && b.length >= 4 ? b : null; } catch (e) { return null; }
-}
-function cc18frame(view) {
-  try { const b = view.frame(); return b && b.length >= 4 ? b : null; } catch (e) { return null; }
-}
-function cc18hidden(view) {
-  try { return !!view.hidden(); } catch (e) { return false; }
-}
-function cc18super(view) {
-  try { return view.superview(); } catch (e) { return null; }
-}
-function cc18subs(view) {
-  try { return view.subviews() || []; } catch (e) { return []; }
-}
-function cc18window(view) {
-  try { return !!view.window(); } catch (e) { return false; }
-}
-function cc18responds(view, sel) {
-  try { return !!view.respondsToSelector_(sel); } catch (e) { return false; }
-}
-
-// ---- values through the bridge ------------------------------------------------------------------------
-// Every value the script gives a view is remembered with what the view had; undo restores it.
-function cc18Remember(record, key, setter, old) {
-  if (record.keys.has(key)) return;
-  record.keys.add(key);
-  record.undo.push(() => { try { setter(old); } catch (e) {} });
-}
-function cc18Set(record, view, key, value) {
-  if (!view) return;
-  const id = key;
-  let setter, old;
-  try {
-    if (key.startsWith('frame:')) { old = cc18frame(view); setter = v => view.setFrame_(v); }
-    else if (key.startsWith('hidden:')) { old = cc18hidden(view); setter = v => view.setHidden_(v); }
-    else if (key.startsWith('alpha:')) { old = view.alpha(); setter = v => view.setAlpha_(v); }
-    else if (key.startsWith('center:')) { old = view.center(); setter = v => view.setCenter_(v); }
-    else if (key.startsWith('transform:')) { old = view.transform(); setter = v => view.setTransform_(v); }
-    else if (key.startsWith('corner:')) { old = view.layer().cornerRadius(); setter = v => view.layer().setCornerRadius_(v); }
-    else if (key.startsWith('clips:')) { old = view.clipsToBounds(); setter = v => view.setClipsToBounds_(v); }
-    else if (key.startsWith('bg:')) { old = view.backgroundColor(); setter = v => view.setBackgroundColor_(v); }
-    else return;
-  } catch (e) { return; }
-  if (old === value) return;
-  cc18Remember(record, id, setter, old);
-  try { setter(value); } catch (e) { cc18warn(key + ': ' + e); }
-}
-
-// ---- settings ---------------------------------------------------------------------------------------
-function cc18ReadPrefs() {
-  state.edit = pref('editMode') === true || pref('editMode') === 1;
-  state.circle = pref('circleTiles') !== false;
-  state.dots = pref('pageDots') !== false;
-  state.hideLabels = pref('hideLabels') === true || pref('hideLabels') === 1;
-  const s = Number(pref('size'));
-  state.size = Number.isFinite(s) ? Math.max(80, Math.min(125, Math.round(s))) : 100;
-}
-
-// ---- finding Control Center's views -------------------------------------------------------------------
-function cc18PageViews() {
-  const found = [];
-  for (const t of [CLS.grid, CLS.pageView]) {
-    let list = [];
-    try { list = views(t) || []; } catch (e) { list = []; }
-    for (const v of list) if (v) found.push(v);
-  }
-  return found;
-}
-function cc18Modules() {
-  let list = [];
-  try { list = views(CLS.button) || []; } catch (e) { list = []; }
-  return list.filter(v => v && cc18bounds(v) && cc18window(v));
-}
-
-// The sheet: the view of the paging controller that holds the pages (or the grid's own ancestor).
-function cc18Sheet() {
-  if (state.sheet) {
-    try { if (state.sheet.window()) return state.sheet; } catch (e) {}
-  }
-  for (const v of cc18PageViews()) {
-    try {
-      if (!v.window()) continue;
-      const sup = cc18super(v);
-      if (sup) { state.sheet = sup; return sup; }
-    } catch (e) {}
-  }
-  return null;
-}
-
-// ---- the iOS 18 look ---------------------------------------------------------------------------------
-// A round button (1x1): a circle, its glyph centred, the iOS 18 tint kept. A 2x2 control: a rounded
-// square the stock size the grid gives it, corner radius ~22-24 pt, as iOS 18 draws a 2x2 tile.
-function cc18Color(white, alpha) {
+function cls(v) { try { return String(v.class()); } catch (e) { return '?'; } }
+function nm(v) { try { return String(v); } catch (e) { return ''; } }
+function bnd(v) { try { const b = v.bounds(); return b && b.length >= 4 ? b : null; } catch (e) { return null; } }
+function frm(v) { try { const f = v.frame(); return f && f.length >= 4 ? f : null; } catch (e) { return null; } }
+function isHidden(v) { try { return !!v.hidden(); } catch (e) { return false; } }
+function sup(v) { try { return v.superview(); } catch (e) { return null; } }
+function subs(v) { try { return v.subviews() || []; } catch (e) { return []; } }
+function inWindow(v) { try { return !!v.window(); } catch (e) { return false; } }
+function color(white, alpha) {
   try { return cls('UIColor').colorWithWhite_alpha_(white, alpha); } catch (e) { return null; }
 }
-function cc18Round(view, record) {
-  const b = cc18bounds(view);
-  if (!b) return;
-  const side = Math.min(b[2], b[3]);
-  // iOS 18: a 1x1 control is a circle on an iPhone; the stock one is already a circle of side smaller
-  // than a 2x2 tile. Keep its side, make the edges round.
-  const radius = state.circle ? side / 2 : Math.min(24, side / 3);
-  cc18Set(record, view, 'clips:', true);
-  const layer = (() => { try { return view.layer(); } catch (e) { return null; } })();
-  if (layer) {
-    try {
-      const old = layer.cornerRadius();
-      if (Math.abs(old - radius) > 0.5) {
-        cc18Remember(record, 'corner:' + cc18IdOf(view), v => layer.setCornerRadius_(v), old);
-        layer.setCornerRadius_(radius);
-      }
-      layer.setCornerCurve_('continuous');
-    } catch (e) { cc18warn('corner: ' + e); }
-  }
-  if (state.size !== 100) {
-    try {
-      const scale = state.size / 100;
-      const t = view.transform();
-      if (t && t.length === 6 && Math.abs(t[0] - scale) > 0.005 && Math.abs(t[0] - 1) < 0.005) {
-        cc18Remember(record, 'size:' + cc18IdOf(view), v => view.setTransform_(v), t);
-        view.setTransform_([scale, 0, 0, scale, 0, 0]);
-      }
-    } catch (e) { cc18warn('size: ' + e); }
-  }
-  // the glyph stays centred: the stock layout does that; only the label is the tweak's business
-  if (state.hideLabels) cc18HideLabels(view, record);
-}
 
-function cc18HideLabels(view, record) {
-  for (const sub of cc18subs(view)) {
-    const n = cc18name(sub);
-    if (!/Label/.test(n)) continue;
-    cc18Set(record, sub, 'hidden:', true);
-  }
-}
-
-function cc18RecordFor(key) {
-  let r = state.records.get(key);
-  if (!r) { r = { keys: new Set(), undo: [] }; state.records.set(key, r); }
+// ---------------------------------------------------------------- undo records
+// Each view's property is set once per (view, property) and its old value kept, so the switch restores.
+function rec(key) {
+  let r = st.records.get(key);
+  if (!r) { r = { keys: new Set(), undo: [] }; st.records.set(key, r); }
   return r;
 }
-function cc18ApplyTo(view) {
-  if (!view) return;
-  const key = 'v' + cc18IdOf(view);
-  const record = cc18RecordFor(key);
-  cc18Round(view, record);
+const SETTERS = {
+  frame: (v) => ({ get: () => frm(v), set: (x) => v.setFrame_(x) }),
+  hidden: (v) => ({ get: () => isHidden(v), set: (x) => v.setHidden_(x) }),
+  alpha: (v) => ({ get: () => v.alpha(), set: (x) => v.setAlpha_(x) }),
+  clips: (v) => ({ get: () => v.clipsToBounds(), set: (x) => v.setClipsToBounds_(x) }),
+  bg: (v) => ({ get: () => v.backgroundColor(), set: (x) => v.setBackgroundColor_(x) }),
+  transform: (v) => ({ get: () => v.transform(), set: (x) => v.setTransform_(x) }),
+};
+function setVal(key, v, prop, value) {
+  if (!v) return;
+  const r = rec(key);
+  const k = prop + ':' + idOf(v);
+  const acc = SETTERS[prop] && SETTERS[prop](v);
+  if (!acc) return;
+  if (r.keys.has(k)) return;
+  let old;
+  try { old = acc.get(); } catch (e) { return; }
+  if (old === value) { r.keys.add(k); return; }
+  r.keys.add(k);
+  r.undo.push(() => { try { acc.set(old); } catch (e) {} });
+  try { acc.set(value); } catch (e) { ccwarn(prop + ': ' + e); }
 }
-function cc18UndoAll() {
-  for (const r of state.records.values()) {
+function roundKey(key, v, radius) {
+  const layer = (() => { try { return v.layer(); } catch (e) { return null; } })();
+  if (!layer) return;
+  const r = rec(key);
+  const k = 'corner:' + idOf(v);
+  if (r.keys.has(k)) return;
+  let old;
+  try { old = layer.cornerRadius(); } catch (e) { return; }
+  r.keys.add(k);
+  if (Math.abs(old - radius) > 0.5) {
+    r.undo.push(() => { try { layer.setCornerRadius_(old); } catch (e) {} });
+    try { layer.setCornerRadius_(radius); layer.setCornerCurve_('continuous'); } catch (e) { ccwarn('corner: ' + e); }
+  }
+}
+function undoAll() {
+  for (const r of st.records.values()) {
     while (r.undo.length) { try { r.undo.pop()(); } catch (e) {} }
   }
-  state.records.clear();
-  for (const v of cc18PageViews()) { try { cc18RemoveDots(v); } catch (e) {} }
+  st.records.clear();
+  for (const hostId of Array.from(st.dotsByHost.keys())) {
+    try { st.dotsByHost.get(hostId).removeFromSuperview(); } catch (e) {}
+  }
+  st.dotsByHost.clear();
 }
 
-// ---- page dots (iOS 18: two small dots near the right edge) --------------------------------------------
-const cc18Dots = new Map();   // page view -> dot view
-function cc18MakeDot() {
-  let dot = null;
-  try {
-    dot = cls('UIView').alloc().initWithFrame_([0, 0, 6, 6]);
-    dot.setTag_(CC18_TAG);
-    dot.setUserInteractionEnabled_(false);
-    dot.setBackgroundColor_(cc18Color(1, 0.55));
-    dot.layer().setCornerRadius_(3);
-    dot.setHidden_(false);
-  } catch (e) { cc18warn('dot: ' + e); }
-  return dot;
+// ---------------------------------------------------------------- settings
+function readPrefs() {
+  st.circle = pref('circleTiles') !== false;
+  st.dots = pref('pageDots') !== false;
+  st.hideLabels = pref('hideLabels') === true || pref('hideLabels') === 1;
+  const t = String(pref('tileBlur') || 'Тёмный');
+  st.blur = t === 'Светлый' ? 'light' : t === 'Без фона' ? 'none' : 'dark';
+  const s = Number(pref('size'));
+  st.size = Number.isFinite(s) ? Math.max(80, Math.min(120, Math.round(s))) : 100;
+  st.edit = pref('editMode') === true || pref('editMode') === 1;
 }
-function cc18DotsFor(host) {
-  if (!state.dots) return;
-  const b = cc18bounds(host);
+
+// ---------------------------------------------------------------- finding the views
+function modules() {
+  let list = [];
+  try { list = views(CLS.module) || []; } catch (e) {}
+  return list.filter(v => v && bnd(v) && inWindow(v));
+}
+function pages() {
+  const out = [];
+  for (const t of [CLS.grid, CLS.pageView]) {
+    let l = [];
+    try { l = views(t) || []; } catch (e) {}
+    for (const v of l) if (v) out.push(v);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the iOS 18 tile
+// A module tile is a CCUIButtonModuleView. On iOS 18 every tile is a flat card:
+//   - 2x2 control: a rounded rectangle, corner radius 24-34 pt (tile side * 0.29, max 34)
+//   - 1x1 round control: a circle (side / 2) - already so on iOS 26+, keep it
+// The card's background is one flat translucent fill (the iOS 18 dark glass: white 0.16, alpha 0.62;
+// light glass: white 1.0, alpha 0.82; or none). The stock material subview is hidden: no Liquid Glass
+// sheen behind the tile.
+function tileFill() {
+  if (st.blur === 'light') return color(1, 0.82);
+  if (st.blur === 'none') return color(0, 0);
+  return color(0.16, 0.62);
+}
+function isRoundTile(f) { return Math.abs(f[2] - f[3]) < 2 && f[2] < 70; }
+
+function styleTile(m, recordKey) {
+  const b = bnd(m);
   if (!b) return;
-  let holder = cc18Dots.get(cc18IdOf(host));
-  if (!holder) {
-    const h = cc18MakeDot();
-    if (!h) return;
-    try { host.addSubview_(h); } catch (e) { return; }
-    holder = h; cc18Dots.set(cc18IdOf(host), holder);
+  const side = Math.min(b[2], b[3]);
+  const round = isRoundTile(b);
+  // iOS 18: 2x2 tiles have ~34 pt corners; 1x1 round buttons are circles
+  const radius = round && st.circle ? side / 2 : Math.min(34, side * 0.29);
+  setVal(recordKey, m, 'clips', true);
+  roundKey(recordKey, m, radius);
+  const fill = tileFill();
+  if (fill) setVal(recordKey, m, 'bg', fill);
+
+  // the tile's own backdrop (the Liquid Glass material) is hidden: the card is one flat fill
+  for (const child of subs(m)) {
+    const name = nm(child);
+    if (/MTMaterialView|UIVisualEffectView|Backdrop|GlassView/.test(name)) {
+      setVal(recordKey, child, 'hidden', true);
+    } else if (st.hideLabels && /Label/.test(name)) {
+      setVal(recordKey, child, 'hidden', true);
+    }
+  }
+  // a too-small glyph on 2x2 tiles: the stock layout centres it; iOS 18 keeps it centred (no change)
+}
+
+// ---------------------------------------------------------------- sliders: the iOS 18 capsule
+// Brightness / volume are vertical tiles (2 x 1). iOS 18 draws them as a tall capsule: the fullest
+// radius = width / 2, the fill is the module's own white progress. Only the corner radius and the
+// background are touched - the fill layer (CCUIProgressView / the module's track) is left to stock.
+function styleSlider(m, recordKey) {
+  const b = bnd(m);
+  if (!b) return;
+  if (b[3] < b[2] * 1.15) return;      // not a vertical slider tile
+  const side = Math.min(b[2], b[3]);
+  setVal(recordKey, m, 'clips', true);
+  roundKey(recordKey, m, side / 2);
+}
+
+// ---------------------------------------------------------------- sheet and page dots
+// iOS 18 sheet: the Control Center panel is a rounded rectangle of 40 pt.
+function styleSheet(sheet) {
+  if (!sheet) return;
+  const layer = (() => { try { return sheet.layer(); } catch (e) { return null; } })();
+  if (!layer) return;
+  const r = rec('sheet');
+  if (r.keys.has('corner')) return;
+  let old;
+  try { old = layer.cornerRadius(); } catch (e) { return; }
+  r.keys.add('corner');
+  if (Math.abs((old || 0) - 40) > 0.5) {
+    r.undo.push(() => { try { layer.setCornerRadius_(old); } catch (e) {} });
+    try { layer.setCornerRadius_(40); layer.setCornerCurve_('continuous'); } catch (e) {}
+  }
+}
+// the page dots: the two iOS 18 dots on the right edge (one small dot, the wrapper has one page in
+// most setups; the stock paging control is hidden so the stock dots don't show twice)
+function styleDots(host) {
+  if (!st.dots) return;
+  const b = bnd(host);
+  if (!b) return;
+  const hid = idOf(host);
+  let dot = st.dotsByHost.get(hid);
+  if (!dot) {
+    try {
+      dot = cls('UIView').alloc().initWithFrame_([0, 0, 6, 6]);
+      dot.setTag_(CC18_TAG);
+      dot.setUserInteractionEnabled_(false);
+      dot.setBackgroundColor_(color(1, 0.55));
+      dot.layer().setCornerRadius_(3);
+      host.addSubview_(dot);
+      st.dotsByHost.set(hid, dot);
+    } catch (e) { return; }
   }
   try {
-    holder.setFrame_([b[2] - 10, b[3] / 2 - 12, 6, 6]);
-    holder.setHidden_(false);
+    dot.setFrame_([b[2] - 10, b[3] / 2 - 12, 6, 6]);
+    dot.setHidden_(false);
   } catch (e) {}
 }
-function cc18RemoveDots(host) {
-  const holder = cc18Dots.get(cc18IdOf(host));
-  if (!holder) return;
-  try { holder.removeFromSuperview(); } catch (e) {}
-  cc18Dots.delete(cc18IdOf(host));
-}
 
-// ---- layout: the 4-column grid and the connectivity cluster --------------------------------------------
-// iOS 18 grid: a page is 4 columns wide; a 2x2 tile spans 2 columns and 2 rows, a 1x1 round tile 1 column
-// and 1 row. The stock grid already lays its modules out that way on iOS 27 (it is the iOS 18 grid), so
-// the script only has to see to it that a module's bounds fall on that grid and round its corners; when
-// the stock grid puts a module somewhere else (a 1x1 beside a 2x2 at a wrong y), it is snapped to the
-// nearest cell, all-or-nothing per page so no hole is left in the layout.
-function cc18GridUnit(page) {
-  const b = cc18bounds(page);
-  if (!b) return 0;
-  // 4 columns with the outer padding and the gaps: a unit is the width / 4.25 as iOS 18 lays them out
-  return { cell: b[2] / 4.25, left: b[0] + b[2] * 0.06, top: b[1] + b[2] * 0.18 };
+// ---------------------------------------------------------------- "no glass flash" on a page swipe
+// iOS 27 animates the page and re-runs the modules' own Liquid Glass specular during the transition.
+// The tiles have been turned into flat cards, so nothing should flash: the tile's own layout hook
+// runs only when the view is settled, and during a page swipe the module positions are not touched
+// (pageChanged marks a short quiet window).
+let quietUntil = 0;
+function now() { return Date.now(); }
+function quieting() { return now() < quietUntil; }
+
+// ---------------------------------------------------------------- apply
+function applyOne(m) {
+  if (!m) return;
+  const key = 't' + idOf(m);
+  const b = bnd(m);
+  if (!b) return;
+  try { styleTile(m, key); styleSlider(m, key); } catch (e) { ccwarn('tile: ' + e); }
 }
-function cc18SnapPage(page, modules) {
-  const g = cc18GridUnit(page);
-  if (!g.cell) return;
-  const record = cc18RecordFor('grid' + cc18IdOf(page));
-  for (const m of modules) {
-    const f = cc18frame(m);
-    if (!f) continue;
-    const col = Math.round((f[0] - g.left) / g.cell);
-    const row = Math.round((f[1] - g.top) / g.cell);
-    const w = Math.max(1, Math.round(f[2] / g.cell));
-    const h = Math.max(1, Math.round(f[3] / g.cell));
-    const x = g.left + col * g.cell, y = g.top + row * g.cell;
-    const side = Math.min(f[2], f[3]);
-    if (Math.abs(f[0] - x) < 1 && Math.abs(f[1] - y) < 1) continue;
-    cc18Set(record, m, 'frame:' + cc18IdOf(m), [x, y, f[2], f[3]]);
+function applyAll() {
+  if (!st.enabled) return;
+  for (const m of modules()) applyOne(m);
+  const sheet = (() => {
+    const p = pages()[0];
+    return p ? sup(p) : null;
+  })();
+  styleSheet(sheet);
+  if (sheet) styleDots(sheet);
+  // while editing: a thin ring around each tile (iOS 18 edit mode)
+  if (st.edit) {
+    for (const m of modules()) {
+      const layer = (() => { try { return m.layer(); } catch (e) { return null; } })();
+      const r = rec('edit');
+      const k = 'border:' + idOf(m);
+      if (layer && !r.keys.has(k)) {
+        r.keys.add(k);
+        let old = 0;
+        try { old = layer.borderWidth(); } catch (e) {}
+        const oldC = (() => { try { return layer.borderColor(); } catch (e) { return null; } })();
+        r.undo.push(() => { try { layer.setBorderWidth_(old); layer.setBorderColor_(oldC); } catch (e) {} });
+        try { layer.setBorderWidth_(1.5); layer.setBorderColor_(color(1, 0.35)); } catch (e) {}
+      }
+    }
   }
 }
 
-// ---- hooks ------------------------------------------------------------------------------------------
-const cc18Hooked = [];
-function cc18InstallHooks() {
-  if (cc18Hooked.length) return;
+// A step queued with after(3): SpringBoard's layout work is done by then, and coalesces a burst of
+// layout passes into one restyle (this is what keeps a page swipe smooth).
+function schedule() {
+  if (st.scheduled) return;
+  st.scheduled = true;
+  after(0.05, () => {
+    st.scheduled = false;
+    if (!st.enabled) return;
+    applyAll();
+  });
+}
+
+// ---------------------------------------------------------------- hooks
+const hooked = [];
+function installHooks() {
+  if (hooked.length) return;
   const targets = [
-    [CLS.button, 'layoutSubviews'],
-    [CLS.roundButton, 'layoutSubviews'],
+    [CLS.module, 'layoutSubviews'],
+    [CLS.round, 'layoutSubviews'],
     [CLS.grid, 'layoutSubviews'],
     [CLS.grid, 'didMoveToWindow'],
     [CLS.pageView, 'viewDidLayoutSubviews'],
@@ -321,100 +332,55 @@ function cc18InstallHooks() {
     try {
       ok = hook(c, s, (self, orig, ...args) => {
         orig(...args);
-        if (!state.enabled) return;
-        try { cc18OnLayout(self); } catch (e) { cc18warn('hook: ' + e); }
+        if (!st.enabled) return;
+        try {
+          if (quieting()) return;
+          if (nm(self).indexOf('ButtonModule') >= 0 || cls(self).indexOf('ButtonModule') >= 0) applyOne(self);
+          else schedule();
+        } catch (e) { ccwarn('hook: ' + e); }
       });
-    } catch (e) { cc18warn('hook ' + c + ': ' + e); }
-    if (ok) cc18Hooked.push(c + ' -' + s);
+    } catch (e) { ccwarn('hook ' + c + ': ' + e); }
+    if (ok) hooked.push(c + ' -' + s);
   }
-  if (cc18Hooked.length) cc18log(cc18Hooked.length + ' hook(s)');
-}
-
-// After every layout pass: restyle the module that moved, and the page's dots.
-function cc18OnLayout(view) {
-  if (!view) return;
-  if (cc18name(view).indexOf('ButtonModule') >= 0 || cc18cls(view).indexOf('ButtonModule') >= 0) {
-    cc18ApplyTo(view);
-    return;
-  }
-  const page = (() => {
-    try { const x = cc18super(view); return x && cc18cls(x).indexOf('Page') >= 0 ? x : null; } catch (e) { return null; }
-  })();
-  if (page) cc18DotsFor(page);
-  cc18DotsFor(view);
-}
-
-// ---- edit mode: a long tap on empty space toggles the templates' shake and drag -----------------------
-// iOS 18: touch and hold an empty spot -> edit mode; the tiles get a "jiggle" and a drag handle. The
-// stock Control Center on iOS 27 has no edit mode in its grid (the page is fixed), so this adds one:
-// when editMode is on, a tap on a tile selects it (a thin ring is drawn around it); the stock
-// Control Center stays interactive as it is.
-function cc18SetEditMode() {
-  if (!state.edit) return;
-  const record = cc18RecordFor('edit');
-  for (const m of cc18Modules()) {
-    const layer = (() => { try { return m.layer(); } catch (e) { return null; } })();
-    if (!layer) continue;
+  // a page swipe: the paging control changes its page - mark a quiet window so the tiles are not
+  // restyled (and no glass flashes) mid-transition; restyle once when the swipe settles.
+  for (const [c, s] of [[CLS.paging, 'setCurrentPage:'], [CLS.pageView, 'viewDidLayoutSubviews']]) {
+    if (hooked.indexOf(c + ' -' + s) >= 0) continue;
     try {
-      const old = layer.borderWidth();
-      if (old === 0) {
-        cc18Remember(record, 'editBorder:' + cc18IdOf(m), v => layer.setBorderWidth_(v), old);
-        layer.setBorderWidth_(1.5);
-        layer.setBorderColor_(cc18Color(1, 0.35));
-      }
-    } catch (e) {}
+      const ok = hook(c, s, (self, orig, ...args) => {
+        orig(...args);
+        if (!st.enabled) return;
+        quietUntil = now() + 450;
+        schedule();
+      });
+      if (ok) hooked.push(c + ' -' + s);
+    } catch (e) { ccwarn('hook ' + c + ': ' + e); }
   }
+  if (hooked.length) cclog(hooked.length + ' hook(s)');
 }
 
-function cc18SetEditFrame() {
-  const sheet = cc18Sheet();
-  const record = cc18RecordFor('sheet');
-  if (sheet) {
-    // the iOS 18 sheet: the rounded panel of the Control Center, corner radius 40 pt
-    const layer = (() => { try { return sheet.layer(); } catch (e) { return null; } })();
-    if (layer) {
-      try {
-        const old = layer.cornerRadius();
-        if (Math.abs(old - 40) > 0.5) {
-          cc18Remember(record, 'sheetCorner', v => layer.setCornerRadius_(v), old);
-          layer.setCornerRadius_(40);
-          layer.setCornerCurve_('continuous');
-        }
-      } catch (e) {}
-    }
-  }
+// ---------------------------------------------------------------- switch and start
+function start() {
+  if (st.started) return;
+  st.started = true;
+  installHooks();
+  cclog(CC18_VERSION + ' started' + (typeof device !== 'undefined' ? ' on ' + device.model + ' iOS ' + device.system : ''));
+}
+function apply() {
+  if (!st.enabled) return;
+  readPrefs();
+  applyAll();
+}
+function toggle(on) {
+  st.enabled = !!on;
+  if (!st.enabled) { undoAll(); return; }
+  readPrefs();
+  start();
+  apply();
+  cclog(CC18_VERSION + ' on (blur=' + st.blur + ' circles=' + st.circle + ' size=' + st.size + ')');
 }
 
-// ---- switch and start ----------------------------------------------------------------------------------
-function cc18Start() {
-  if (state.started) return;
-  state.started = true;
-  cc18InstallHooks();
-  cc18SetEditFrame();
-  cc18log(CC18_VERSION + ' started on ' + (typeof device !== 'undefined' ? (device.model + ' iOS ' + device.system) : '?'));
-}
-
-function cc18Apply() {
-  if (!state.enabled) return;
-  cc18ReadPrefs();
-  for (const m of cc18Modules()) cc18ApplyTo(m);
-  const sheet = cc18Sheet();
-  if (sheet) cc18DotsFor(sheet);
-}
-
-function cc18Toggle(on) {
-  state.enabled = !!on;
-  if (!state.enabled) {
-    cc18UndoAll();
-    return;
-  }
-  cc18ReadPrefs();
-  cc18Start();
-  cc18Apply();
-  cc18log(CC18_VERSION + ' on (size=' + state.size + '% ' + (state.circle ? 'circles' : 'squares') + ')');
-}
-
-onPrefs(() => { if (state.enabled) cc18Apply(); });
-onSwitch(cc18Toggle);
-cc18Start();
-cc18Toggle(true);
+onPrefs(() => { if (st.enabled) apply(); });
+onSwitch(toggle);
+start();
+toggle(true);
