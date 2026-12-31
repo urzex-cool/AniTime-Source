@@ -1,7 +1,7 @@
 {
   "id": "com.anitime.lockscreen",
   "name": "AniTime",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "AniTime 1.0.3 (Havoc) · port for jinsb",
   "section": "Lock Screen",
   "description": "The animated anime-girl clock of AniTime 1.0.3 on the lock screen of iOS 27.0 - 27.2.x: the original GIF sprites of the package (one girl per digit, the colon, the dot) drawn over the stock clock, with the date in the language of the device.",
