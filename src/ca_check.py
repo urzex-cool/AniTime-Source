@@ -369,7 +369,7 @@ const has = (cls, sel) => !!hookFn(cls, sel);
 try {
   // ---- the hooks are all in where the classes of iOS 27 are
   P(has("SBFluidSwitcherItemContainer", "didMoveToWindow"), "no SBFluidSwitcherItemContainer -didMoveToWindow hook");
-  P(has("SBFluidSwitcherItemContainer", "layoutSubviews"), "no SBFluidSwitcherItemContainer -layoutSubviews hook");
+  P(!has("SBFluidSwitcherItemContainer", "layoutSubviews"), "SBFluidSwitcherItemContainer -layoutSubviews is hooked (called every frame, it made the switcher crawl)");
   P(has("UIWindow", "sendEvent:"), "no UIWindow -sendEvent: hook");
   P(has("SBMainSwitcherControllerCoordinator", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:"), "no coordinator transitionDidBegin hook");
   P(has("SBMainSwitcherControllerCoordinator", "switcherContentController:layoutStateTransitionDidEndWithTransitionContext:"), "no coordinator transitionDidEnd hook");

@@ -1,4 +1,4 @@
-// CloseAll 1.0.1 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
+// CloseAll 1.0.2 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
 // (github.com/nahtedetihw/CloseAll, com.nahtedetihw.closeall, iOS 15-16) ported to jinsb as a script tweak for
 // iOS 27.0 - 27.2.x.
 //
@@ -14,9 +14,9 @@
 //
 // How it works where the classes of iOS 15-16 are gone:
 //   * the cards of the app switcher are SBFluidSwitcherItemContainer views (older systems:
-//     SBReusableSnapshotItemContainer / SBAppSwitcherPageView), each carrying its SBAppLayout. The hooks on
-//     -didMoveToWindow and -layoutSubviews only queue a step (after()), as the other ports do; the step puts the
-//     lock badge on the card and places the button;
+//     SBReusableSnapshotItemContainer / SBAppSwitcherPageView), each carrying its SBAppLayout. Only the rare
+//     events of a card are hooked (-didMoveToWindow and its reuse); the hook queues a step (after()) and the step
+//     puts the lock badge on the card and places the button;
 //   * the button is a plain view inside the switcher's own view tree (the topmost view above a card, else
 //     SBMainSwitcherViewController's view), so it comes and goes with the switcher. Its taps and the swipe down on
 //     a card are read in -[UIWindow sendEvent:] (the touch still goes on), the way ControlCenter18 reads its own:
@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.0.1";
+const CA_VERSION = "1.0.2";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -50,7 +50,7 @@ const st = {
   started: false, active: true,
   locks: {},                 // app identifier (continuousExposeIdentifier, or bundle id) -> true
   button: null, backdrop: null, host: null, hostHash: "", buttonShown: false,
-  raw: [], cardObj: {}, stepQueued: false, wantShow: false,
+  raw: [], cardObj: {}, cardInfo: {}, stepQueued: false, wantShow: false,
   closing: false, touch: null, appliedReset: "",
   hiddenSuggestions: [],     // the suggestion views this tweak hid (put back when it is switched off)
   hooked: [], warned: {},
@@ -162,21 +162,49 @@ function switcherTargets(first) {
   }
   return out;
 }
+// Which methods the classes of this SpringBoard have is asked once (each respondsToSelector: is a call into
+// SpringBoard; asking it for every card on every step was part of what made the switcher crawl).
+const cap = {};
+function probeLayout(layout) {
+  if (cap.layout) return cap;
+  cap.layout = true;
+  cap.cont = hasMethod(layout, "continuousExposeIdentifier");
+  cap.items = hasMethod(layout, "allItems");
+  cap.center = hasMethod(layout, "centerItem");
+  cap.map = hasMethod(layout, "rolesToLayoutItemsMap");
+  cap.kvc = hasMethod(layout, "valueForKey:");
+  return cap;
+}
 function nowPlayingBundle() {
   try {
     const M = cls("SBMediaController");
     if (!M) return "";
-    const m = M.respondsToSelector_("sharedInstance") ? M.sharedInstance() : null;
-    if (!m || !hasMethod(m, "nowPlayingApplication")) return "";
+    if (cap.npShared === undefined) cap.npShared = hasMethod(M, "sharedInstance");
+    if (!cap.npShared) return "";
+    const m = M.sharedInstance();
+    if (!m) return "";
+    if (cap.npApp === undefined) cap.npApp = hasMethod(m, "nowPlayingApplication");
+    if (!cap.npApp) return "";
     const app = m.nowPlayingApplication();
     if (!app) return "";
     const b = app.bundleIdentifier();
     return b ? String(b) : "";
   } catch (e) { return ""; }
 }
+// the app playing now, kept for three seconds (a lock of that app changes on its own, not by the second)
+let npValue = "", npAt = 0;
+function nowPlayingCached() {
+  const now = Date.now();
+  if (now - npAt < 3000) return npValue;
+  npAt = now;
+  npValue = prefBool("lockNowPlaying", true) ? nowPlayingBundle() : "";
+  return npValue;
+}
 function bundleOfItem(item) {
   if (!item) return "";
-  try { if (hasMethod(item, "bundleIdentifier")) { const b = item.bundleIdentifier(); if (b) return String(b); } } catch (e) {}
+  if (cap.itemBundle === undefined) cap.itemBundle = hasMethod(item, "bundleIdentifier");
+  if (!cap.itemBundle) return "";
+  try { const b = item.bundleIdentifier(); if (b) return String(b); } catch (e) {}
   return "";
 }
 function bundleOfMap(map) {
@@ -189,21 +217,23 @@ function bundleOfMap(map) {
 }
 function bundleOfLayout(layout) {
   if (!layout) return "";
+  probeLayout(layout);
   try {
-    if (hasMethod(layout, "allItems")) {
+    if (cap.items) {
       const items = layout.allItems() || [];
       for (let i = 0; i < items.length; i++) { const b = bundleOfItem(items[i]); if (b) return b; }
     }
   } catch (e) {}
-  try { if (hasMethod(layout, "centerItem")) { const b = bundleOfItem(layout.centerItem()); if (b) return b; } } catch (e) {}
-  try { if (hasMethod(layout, "rolesToLayoutItemsMap")) { const b = bundleOfMap(layout.rolesToLayoutItemsMap()); if (b) return b; } } catch (e) {}
-  try { if (hasMethod(layout, "valueForKey:")) { const b = bundleOfMap(layout.valueForKey("_rolesToLayoutItemsMap")); if (b) return b; } } catch (e) {}
+  try { if (cap.center) { const b = bundleOfItem(layout.centerItem()); if (b) return b; } } catch (e) {}
+  try { if (cap.map) { const b = bundleOfMap(layout.rolesToLayoutItemsMap()); if (b) return b; } } catch (e) {}
+  try { if (cap.kvc) { const b = bundleOfMap(layout.valueForKey("_rolesToLayoutItemsMap")); if (b) return b; } } catch (e) {}
   return "";
 }
 function idsOfLayout(layout) {
   const out = { id: "", bundle: "" };
   if (!layout) return out;
-  try { if (hasMethod(layout, "continuousExposeIdentifier")) { const v = layout.continuousExposeIdentifier(); if (v) out.id = String(v); } } catch (e) {}
+  probeLayout(layout);
+  try { if (cap.cont) { const v = layout.continuousExposeIdentifier(); if (v) out.id = String(v); } } catch (e) {}
   out.bundle = bundleOfLayout(layout);
   if (!out.id) out.id = out.bundle;
   return out;
@@ -223,8 +253,10 @@ function isLocked(ids, nowPlaying) {
   if (nowPlaying && ids.bundle && ids.bundle === nowPlaying) return true;
   return false;
 }
-function layoutsOfSwitcher(obj) {
-  try { if (obj && hasMethod(obj, "recentAppLayouts")) { const a = obj.recentAppLayouts(); if (a && a.length) return a; } } catch (e) {}
+function switcherLayouts(first) {
+  for (const t of switcherTargets(first)) {
+    try { if (hasMethod(t, "recentAppLayouts")) { const a = t.recentAppLayouts(); if (a && a.length) return a; } } catch (e) {}
+  }
   // no list from the switcher: the cards this script has seen carry the layouts
   const out = [];
   for (const h in st.cardObj) { const l = layoutOfView(st.cardObj[h]); if (l) out.push(l); }
@@ -232,7 +264,7 @@ function layoutsOfSwitcher(obj) {
 }
 
 // ------------------------------------------------------------------ closing all the apps
-function deleteApp(bundle, first) {
+function deleteApp(bundle, layout, first) {
   if (!bundle) return false;
   for (const t of switcherTargets(first)) {
     try {
@@ -241,21 +273,29 @@ function deleteApp(bundle, first) {
       return true;
     } catch (e) { cawarn("delete " + bundle + ": " + e); }
   }
+  // the other way the switcher takes an app out (its reason 0): one layout at a time
+  if (layout) for (const t of switcherTargets(first)) {
+    try {
+      if (!t.respondsToSelector_("_deleteAppLayout:forReason:")) continue;
+      t.call("_deleteAppLayout:forReason:", layout, 0);
+      return true;
+    } catch (e) { cawarn("delete layout " + bundle + ": " + e); }
+  }
   return false;
 }
 function performClose() {
   const sw = switcherInfo();
-  if (!sw) { calog("no switcher controller in this SpringBoard"); shakeButton(); return; }
-  const layouts = layoutsOfSwitcher(sw.obj);
+  const layouts = switcherLayouts(sw ? sw.obj : null);
+  if (!layouts.length) { calog("no app layouts from the switcher"); shakeButton(); return; }
   const np = prefBool("lockNowPlaying", true) ? nowPlayingBundle() : "";
-  let closed = 0, kept = 0;
+  let closed = 0, kept = 0, failed = 0;
   for (let i = 0; i < layouts.length; i++) {
     const ids = idsOfLayout(layouts[i]);
     if (!ids.bundle) continue;
     if (isLocked(ids, np)) { kept++; continue; }
-    if (deleteApp(ids.bundle, sw.obj)) closed++;
+    if (deleteApp(ids.bundle, layouts[i], sw ? sw.obj : null)) closed++; else failed++;
   }
-  calog("closed " + closed + " app(s), kept " + kept);
+  calog("closed " + closed + " app(s), kept " + kept + (failed ? ", " + failed + " could not be closed" : ""));
   if (!closed) shakeButton();
 }
 function flashButton(on) {
@@ -269,6 +309,7 @@ function flashButton(on) {
 function closeAllApps() {
   if (!st.active || st.closing) return;
   st.closing = true;
+  calog("Close tapped");
   flashButton(true);
   after(0.3, () => {
     st.closing = false;
@@ -338,22 +379,35 @@ function makeBadge() {
     return box;
   } catch (e) { cawarn("badge: " + e); return null; }
 }
-function updateCard(card, np) {
-  if (!card) return;
-  const layout = layoutOfView(card);
-  const ids = idsOfLayout(layout);
-  if (!ids.bundle && !ids.id) return;
-  if (np === undefined) np = prefBool("lockNowPlaying", true) ? nowPlayingBundle() : "";
-  const locked = isLocked(ids, np);
+// What the script knows about a card (its layout and the lock as it was last put on it) is kept here, by the
+// card's hash: a step then costs a call or two per card, and the badge is touched only when its state changes.
+function updateCard(h, card, np) {
+  if (!card || !h) return;
+  let info = st.cardInfo[h];
+  if (!info) info = st.cardInfo[h] = { lh: "", id: "", bundle: "", locked: null };
+  let layout = null;
+  try { layout = layoutOfView(card); } catch (e) {}
+  if (!layout) return;
+  const lh = hashOf(layout);
+  if (info.lh !== lh) {
+    info.lh = lh;
+    const ids = idsOfLayout(layout);
+    info.id = ids.id; info.bundle = ids.bundle;
+    info.locked = null;
+  }
+  const locked = !!((info.id && st.locks[info.id]) || (info.bundle && st.locks[info.bundle]) ||
+                    (np && info.bundle && info.bundle === np));
+  if (info.locked === locked) return;
+  info.locked = locked;
   let badge = findBadge(card);
   if (locked) {
     if (!badge) {
       badge = makeBadge();
-      if (!badge) return;
+      if (!badge) { info.locked = null; return; }
       try {
         card.setClipsToBounds_(false);              // the badge sits above the card, outside its bounds
         card.addSubview_(badge);
-      } catch (e) { cawarn("badge add: " + e); return; }
+      } catch (e) { cawarn("badge add: " + e); info.locked = null; return; }
     }
     try { badge.setFrame_([CA_BADGE_X, CA_BADGE_Y, CA_BADGE_SIZE, CA_BADGE_SIZE]); } catch (e) {}
   } else if (badge) {
@@ -362,11 +416,14 @@ function updateCard(card, np) {
 }
 function updateAllCards() {
   if (!st.active) return;
-  const np = prefBool("lockNowPlaying", true) ? nowPlayingBundle() : "";
-  for (const h in st.cardObj) { try { updateCard(st.cardObj[h], np); } catch (e) {} }
+  const np = nowPlayingCached();
+  for (const h in st.cardObj) { try { updateCard(h, st.cardObj[h], np); } catch (e) {} }
 }
 function removeAllBadges() {
-  for (const h in st.cardObj) { try { const b = findBadge(st.cardObj[h]); if (b) b.removeFromSuperview(); } catch (e) {} }
+  for (const h in st.cardObj) {
+    try { const b = findBadge(st.cardObj[h]); if (b) b.removeFromSuperview(); } catch (e) {}
+    if (st.cardInfo[h]) st.cardInfo[h].locked = null;
+  }
 }
 function toggleLockFor(layout) {
   const ids = idsOfLayout(layout);
@@ -495,18 +552,13 @@ function attachButton(card) {
   showButton();
   calog("Close button on the switcher at " + Math.round(f[0]) + ", " + Math.round(f[1]));
 }
-function buttonOnScreen() {
-  const b = st.button;
-  if (!b || !st.buttonShown) return false;
-  try { return !!b.window(); } catch (e) { return false; }
-}
 // prunes the cards whose view has left the window; true while any of them is still on screen
 function pruneCards() {
   let any = false;
   for (const h in st.cardObj) {
     let w = null;
     try { w = st.cardObj[h].window(); } catch (e) {}
-    if (w) any = true; else delete st.cardObj[h];
+    if (w) any = true; else { delete st.cardObj[h]; delete st.cardInfo[h]; }
   }
   return any;
 }
@@ -521,15 +573,18 @@ function pointInButton(x, y) {
   const rx = Number(r[0]), ry = Number(r[1]), rw = Number(r[2]), rh = Number(r[3]);
   return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
 }
-function cardAt(win, event, x, y) {
+// what is under a touch: our Close button, or a card (walked up to its app layout)
+function hitInfo(win, event, x, y) {
+  const out = { card: null, button: false };
   let v = null;
-  try { v = win.call("hitTest:withEvent:", [x, y], event); } catch (e) { cawarn("hitTest: " + e); return null; }
+  try { v = win.call("hitTest:withEvent:", [x, y], event); } catch (e) { return out; }
   let n = 0;
   while (v && n++ < 24) {
-    try { if (hasMethod(v, "appLayout")) { const l = v.appLayout(); if (l) return l; } } catch (e) {}
+    try { if (st.button && v.isEqual_(st.button)) { out.button = true; return out; } } catch (e) {}
+    if (!out.card) { try { if (hasMethod(v, "appLayout")) { const l = v.appLayout(); if (l) out.card = l; } } catch (e) {} }
     try { v = v.superview(); } catch (e) { v = null; }
   }
-  return null;
+  return out;
 }
 function handleTouch(win, event) {
   let set = null;
@@ -541,25 +596,30 @@ function handleTouch(win, event) {
   if (!list || list.length === undefined) return;
   for (let i = 0; i < list.length; i++) {
     const t = list[i];
-    let phase = -1, p = null;
-    try { phase = Number(t.phase()); p = t.locationInWindow(); } catch (e) { continue; }
+    let phase = -1;
+    try { phase = Number(t.phase()); } catch (e) { continue; }
+    // only the beginning and the end of a touch matter; the moves (a hundred a second) cost one call and nothing else
+    if (phase !== 0 && phase !== 3 && phase !== 4) continue;
+    let p = null;
+    try { p = t.locationInWindow(); } catch (e) { continue; }
     if (!p || p.length < 2) continue;
     const x = Number(p[0]), y = Number(p[1]);
     if (phase === 0) {                              // UITouchPhaseBegan
+      let onButton = pointInButton(x, y);
       let card = null;
-      try { card = cardAt(win, event, x, y); } catch (e) {}
-      st.touch = { x: x, y: y, card: card };
+      if (!onButton) {
+        try { const hi = hitInfo(win, event, x, y); onButton = hi.button; card = hi.card; } catch (e) {}
+      }
+      st.touch = { x: x, y: y, card: card, onButton: onButton };
       continue;
     }
     const s = st.touch;
     if (!s) continue;
-    if (phase === 2) continue;                      // moved: the end of the touch tells what it was
-    if (phase !== 3 && phase !== 4) continue;       // ended / cancelled
     st.touch = null;
-    if (phase === 4) continue;
+    if (phase === 4) continue;                      // cancelled
     const dx = x - s.x, dy = y - s.y;
-    if (Math.abs(dx) < 14 && Math.abs(dy) < 14) {   // a tap
-      if (pointInButton(x, y)) closeAllApps();
+    if (s.onButton) {                               // the touch began on the Close button
+      if (Math.abs(dx) < 30 && Math.abs(dy) < 30) closeAllApps();
       continue;
     }
     if (s.card && dy >= 35 && Math.abs(dx) < 70) {  // a swipe down on a card: lock / unlock that app
@@ -571,8 +631,8 @@ function handleTouch(win, event) {
 function installTouchHook() {
   installHook("UIWindow", "sendEvent:", (self, orig, event) => {
     orig(event);
-    if (!st.active) return;
-    try { if (buttonOnScreen()) handleTouch(self, event); } catch (e) { cawarn("sendEvent: " + e); }
+    if (!st.active || !st.buttonShown) return;     // the switcher is not there: no call into SpringBoard at all
+    try { handleTouch(self, event); } catch (e) { cawarn("sendEvent: " + e); }
   });
 }
 
@@ -603,7 +663,7 @@ function drain() {
   if (!st.active) { st.raw.length = 0; st.wantShow = false; return; }
   const raw = st.raw.splice(0, st.raw.length);
   const seen = {};
-  const np = prefBool("lockNowPlaying", true) ? nowPlayingBundle() : "";
+  const np = raw.length ? nowPlayingCached() : "";
   let last = null, anyWin = false;
   for (let i = 0; i < raw.length; i++) {
     const card = raw[i];
@@ -612,30 +672,31 @@ function drain() {
     seen[h] = true;
     let w = null;
     try { w = card.window(); } catch (e) {}
-    if (!w) { delete st.cardObj[h]; continue; }
+    if (!w) { delete st.cardObj[h]; delete st.cardInfo[h]; continue; }
     st.cardObj[h] = card;
     anyWin = true;
     last = card;
-    try { updateCard(card, np); } catch (e) { cawarn("card: " + e); }
+    try { updateCard(h, card, np); } catch (e) { cawarn("card: " + e); }
   }
   try {
     if (raw.length && !anyWin && !pruneCards()) hideButton();     // the cards left the window: the switcher is gone
-    if (last) attachButton(last);
+    if (last) { if (!st.button || !st.buttonShown) attachButton(last); }
     else if (st.wantShow) { st.wantShow = false; attachButton(null); }
   } catch (e) { cawarn("button step: " + e); }
   st.wantShow = false;
 }
+// The card's own events: it came into (or left) the window, or it now shows another app (the switcher reuses its
+// views). Only these — a hook on -layoutSubviews was called on every frame of the switcher's animation, and each
+// hook call is a fault in SpringBoard's main thread that waits for this app.
+const CA_CARD_EVENTS = ["didMoveToWindow", "_updateSnapshotViewWithAppLayout:", "prepareForReuse", "setContentView:"];
 function installCardHooks() {
+  const fn = (self, orig, ...rest) => {
+    orig(...rest);
+    if (st.active) cardEvent(self);
+  };
   for (const name of CA_CARD_CLASSES) {
     if (!cls(name)) continue;
-    installHook(name, "didMoveToWindow", (self, orig) => {
-      orig();
-      if (st.active) cardEvent(self);
-    });
-    installHook(name, "layoutSubviews", (self, orig) => {
-      orig();
-      if (st.active) cardEvent(self);
-    });
+    for (const sel of CA_CARD_EVENTS) installHook(name, sel, fn);
   }
 }
 function installSwitcherHooks() {
