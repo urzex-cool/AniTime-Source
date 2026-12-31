@@ -1,0 +1,9 @@
+{
+  "channel": "stable",
+  "sourceURL": "https://urzex-cool.github.io/AniTime-Source/stable.json",
+  "repoURL": "https://urzex-cool.github.io/AniTime-Source/repo.json",
+  "updatedAt": "2027-01-01T00:00:00Z",
+  "latestVersion": "1.0.0",
+  "minJinsbVersion": "1.0.0",
+  "iosCompatibility": "27.0-27.2"
+}
