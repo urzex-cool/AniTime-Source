@@ -51,7 +51,7 @@ const st = {
   locks: {},                 // app identifier (continuousExposeIdentifier, or bundle id) -> true
   button: null, backdrop: null, host: null, hostHash: "", buttonShown: false,
   raw: [], cardObj: {}, cardInfo: {}, stepQueued: false, wantShow: false,
-  switcherOpen: false, dumped: false,
+  switcherOpen: false, dumped: false, visible: false, shownTries: 0,
   closing: false, touch: null, appliedReset: "",
   hiddenSuggestions: [],     // the suggestion views this tweak hid (put back when it is switched off)
   hooked: [], warned: {},
@@ -504,22 +504,34 @@ function makeButton(frame) {
 function hideButton() {
   st.buttonShown = false;
   st.switcherOpen = false;
-  try { if (st.button) st.button.setHidden_(true); } catch (e) {}
-  try { if (st.backdrop) st.backdrop.setHidden_(true); } catch (e) {}
+  if (st.button) { try { st.button.setHidden_(true); } catch (e) {} try { st.button.setAlpha_(0); } catch (e) {} }
+  if (st.backdrop) { try { st.backdrop.setHidden_(true); } catch (e) {} try { st.backdrop.setAlpha_(0); } catch (e) {} }
 }
+// The button is not hidden until it is really on the screen: added to a host that is not in a window yet (or that
+// is on screen but behind something), it waits at alpha 0 until the tick finds it visible. A hidden view never
+// comes back by itself.
 function showButton() {
-  if (!st.active || !st.button || st.buttonShown) return;
-  try { st.button.setHidden_(false); } catch (e) {}
-  try { if (st.backdrop) st.backdrop.setHidden_(false); } catch (e) {}
-  st.buttonShown = true;
+  if (!st.active || !st.button) return;
   st.switcherOpen = true;
-  try { if (st.host) { if (st.backdrop) st.host.bringSubviewToFront_(st.backdrop); st.host.bringSubviewToFront_(st.button); } } catch (e) {}
+  let w = null;
+  try { w = st.button.window(); } catch (e) {}
+  if (!w) return;
+  try { if (w.isHidden()) return; } catch (e) {}
+  try { if (st.host && st.backdrop) st.host.bringSubviewToFront_(st.backdrop); st.host.bringSubviewToFront_(st.button); } catch (e) {}
+  try { if (st.backdrop) { st.backdrop.setHidden_(false); st.backdrop.setAlpha_(1); } } catch (e) {}
+  try { st.button.setHidden_(false); st.button.setAlpha_(1); } catch (e) {}
+  st.buttonShown = true; st.visible = true;
+  st.shownTries = 0;
+  try {
+    const r = st.button.call("convertRect:toView:", st.button.call("bounds"), null);
+    calog("button shown at " + Math.round(r[0]) + "," + Math.round(r[1]) + " in " + classOf(st.button.superview()) + " of " + classOf(w));
+  } catch (e) { calog("button shown"); }
 }
 function detachButton() {
   try { if (st.button) st.button.removeFromSuperview(); } catch (e) {}
   try { if (st.backdrop) st.backdrop.removeFromSuperview(); } catch (e) {}
   st.button = null; st.backdrop = null; st.host = null; st.hostHash = "";
-  st.buttonShown = false; st.switcherOpen = false;
+  st.buttonShown = false; st.switcherOpen = false; st.visible = false;
 }
 // Puts the button on the switcher's view the first time, or when the switcher's view has changed. The host is the
 // window the cards themselves are in (the switcher's own window, whatever it is): a view deeper in SpringBoard -
@@ -537,12 +549,12 @@ function attachButton(card) {
   const f = buttonFrameIn(host);
   const bd = makeBackdrop(f);
   if (bd) {
-    try { bd.setTag_(CA_TAGS.backdrop); host.addSubview_(bd); st.backdrop = bd; } catch (e) { cawarn("backdrop add: " + e); }
+    try { bd.setTag_(CA_TAGS.backdrop); bd.setAlpha_(0); host.addSubview_(bd); st.backdrop = bd; } catch (e) { cawarn("backdrop add: " + e); }
   }
   const b = makeButton(f);
   if (!b) return;
-  try { host.addSubview_(b); } catch (e) { cawarn("button add: " + e); return; }
-  st.host = host; st.hostHash = hh; st.button = b; st.buttonShown = false; st.switcherOpen = false;
+  try { b.setHidden_(false); b.setAlpha_(0); host.addSubview_(b); } catch (e) { cawarn("button add: " + e); return; }
+  st.host = host; st.hostHash = hh; st.button = b; st.buttonShown = false; st.switcherOpen = false; st.visible = false;
   calog("Close button on the switcher at " + Math.round(f[0]) + ", " + Math.round(f[1]) + " (" + classOf(host) + ")");
 }
 // Is that card container really on the screen: in a window, not hidden, not faded, its frame on the display, and
@@ -610,14 +622,14 @@ function refreshVisibility(optimistic) {
     if (res.dehydrated) dehydrated = true;
     try { if (!st.cardObj[h].window()) { delete st.cardObj[h]; delete st.cardInfo[h]; } } catch (e) {}
   }
-  if (!vis && dehydrated && !sawCard) vis = true;
+  // (no card was hit-tested, but one is there as the "dehydrated" snapshot the system makes: the switcher is on
+  // screen - see below, trust it as well)
+  if (!vis && dehydrated) vis = true;
   if (!vis && optimistic && st.button) vis = true;      // a card just came in: show now, the tick hides it if it is not there
   if (vis) {
-    if (st.switcherOpen || !st.button) return;
-    showButton();
-    st.switcherOpen = true;
-    calog("switcher on screen");
-  } else if (st.switcherOpen) { hideButton(); calog("switcher gone"); }
+    if (!st.button) return;
+    if (!st.visible) { showButton(); calog("switcher on screen"); }
+  } else if (st.switcherOpen || st.visible) { hideButton(); calog("switcher gone"); }
 }
 // One look at the view the cards live in, into the app's log: the classes above a card and what -switcherInfo finds.
 function dumpChain(card) {
@@ -722,6 +734,16 @@ function handleTouch(win, event) {
     }
   }
 }
+// the second way a tap can come in: UIKit sends touchesEnded: to the button itself. That only happens when the
+// button is really on the screen, so the button is made visible here too (whatever the script thought)
+function buttonTouched() {
+  if (!st.buttonShown) {
+    st.visible = false;
+    showButton();
+    calog("button touched although it was not shown - shown again");
+  }
+  closeAllApps();
+}
 function installTouchHook() {
   installHook("UIWindow", "sendEvent:", (self, orig, event) => {
     orig(event);
@@ -733,7 +755,7 @@ function installTouchHook() {
   installHook("UIControl", "touchesEnded:withEvent:", (self, orig, touches, event) => {
     orig(touches, event);
     if (!st.active || !st.button) return;
-    try { if (self.isEqual_(st.button)) closeAllApps(); } catch (e) {}
+    try { if (self.isEqual_(st.button)) buttonTouched(); } catch (e) {}
   });
 }
 
@@ -780,6 +802,8 @@ function drain() {
   }
   const want = st.wantShow;
   st.wantShow = false;
+  // Only the tick shows it again (no optimistic show here): after the last card left the window, showButton would
+  // find the button still in its window and put it back on (1.1.1: the button stayed everywhere).
   try {
     if (last) {
       try { dumpChain(last); } catch (e) {}
@@ -851,11 +875,38 @@ function installSettingsHooks() {
 }
 
 // ------------------------------------------------------------------ the tick: is the switcher still on the screen?
+// On the screen at all (the tick's cheap look): a window, the host not hidden, nothing in the button's own alpha
+// path at 0. A button the script has not shown yet stays hidden until a switcher is seen (then showButton).
+function buttonScreenState() {
+  const b = st.button;
+  if (!b) return "none";
+  let w = null;
+  try { w = b.window(); } catch (e) { return "window?"; }
+  if (!w) return "nowindow";
+  try { if (w.isHidden()) return "winhidden"; } catch (e) {}
+  if (st.host) {
+    try { if (st.host.isHidden()) return "hosthidden"; } catch (e) {}
+    try { if (Number(st.host.alpha()) < 0.05) return "hostalpha"; } catch (e) {}
+  }
+  try { if (b.isHidden()) return "btnhidden"; } catch (e) {}
+  return "ok";
+}
 function tick() {
   if (!st.active) return;
   if (st.button && !hasWindow(st.button)) { detachButton(); st.switcherOpen = false; }
   if (!st.button) return;
-  try { refreshVisibility(false); } catch (e) {}
+  try {
+    refreshVisibility(false);
+    const state = buttonScreenState();
+    // a button the script has not shown yet (its view is on the screen): the card check said "not there" -
+    // trust the screen (a card container the system snapshots may not be hit-tested to at all)
+    if (state === "ok" && !st.buttonShown) {
+      showButton();
+      if (++st.shownTries <= 2) calog("button shown although the cards were not hit-tested (" + st.shownTries + ")");
+    }
+    // shown, but its alpha is 0 although the screen says it should be there: set it again
+    if (st.buttonShown && state === "ok") { try { if (Number(st.button.alpha()) < 0.5) { st.button.setAlpha_(1); if (st.backdrop) st.backdrop.setAlpha_(1); calog("button alpha was 0, set again"); } } catch (e) {} }
+  } catch (e) { cawarn("tick: " + e); }
 }
 
 // ------------------------------------------------------------------ start, settings, the switch
