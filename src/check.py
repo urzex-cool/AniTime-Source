@@ -54,6 +54,7 @@ function host(cls) {
   const fn = function () { return host("r"); };
   return new Proxy(fn, {
     get(t, k) {
+      if (k === "toString") return () => "host(" + cls + ")";      // String(obj) in the script
       if (k === "class") return () => cls;
       if (k === "bounds" || k === "frame") return () => [0, 0, 393, 852];
       if (k === "window") return () => host("w");
