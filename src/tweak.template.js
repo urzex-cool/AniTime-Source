@@ -34,6 +34,16 @@ function loadSprites() {
 // string and the UTF-8 of base64 text is the same base64 text, which NSData takes as its base64 encoding.
 // Each sprite is made once and kept: a UIImage per digit, not one per minute.
 let imageCache = {};
+// The base64 of the URI as NSData inside SpringBoard: a JavaScript string crosses the bridge as an NSString,
+// and +[UIImage imageWithData:] needs NSData. +[NSData dataWithBase64EncodedString:] takes the string.
+function dataFromBase64(body) {
+  const NSData = cls("NSData");
+  if (NSData && NSData.respondsToSelector_("dataWithBase64EncodedString:")) {
+    return NSData.call("dataWithBase64EncodedString:", body);
+  }
+  const data = NSData.alloc().call("initWithBase64EncodedString:options:", body, 0);
+  return data;
+}
 function imageFromURI(uri) {
   if (!uri) return null;
   if (imageCache[uri] !== undefined) return imageCache[uri];
@@ -41,7 +51,9 @@ function imageFromURI(uri) {
   try {
     const i = uri.indexOf(",");
     const body = i < 0 ? uri : uri.slice(i + 1);
-    image = cls("UIImage").call("imageWithData:", body);
+    const data = dataFromBase64(body);
+    if (data) image = cls("UIImage").call("imageWithData:", data);
+    if (!image) log("AniTime: no image from " + body.length + " base64 chars");
   } catch (e) { log("AniTime: image: " + e); }
   imageCache[uri] = image;
   return image;

@@ -35,6 +35,7 @@ function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? 
 # a stand-in for SpringBoard: an object whose every message works and returns another stand-in
 STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
+const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
 // how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
 // with another number of arguments fails the same way it does in jinsb ("%@ takes %lu argument(s), %lu given")
@@ -44,6 +45,13 @@ const ARITY = {
   "stringFromDate:": 1, "fontWithName:size:": 2, "systemFontOfSize:weight:": 2,
   "animateWithDuration:animations:": 2, "valueForKey:": 1, "window": 0, "view": 0,
   "superview": 0, "text": 0, "class": 0, "subviews": 0, "bounds": 0, "frame": 0, "hidden": 0,
+  "dataWithBase64EncodedString:": 1, "initWithBase64EncodedString:options:": 2,
+  "setImage:": 1, "setHidden:": 1, "setAlpha:": 1, "setFrame:": 1, "setTag:": 1, "addSubview:": 1,
+  "setBackgroundColor:": 1, "setOpaque:": 1, "setUserInteractionEnabled:": 1, "setClipsToBounds:": 1,
+  "setTextAlignment:": 1, "setTextColor:": 1, "setFont:": 1, "setAdjustsFontSizeToFitWidth:": 1,
+  "setMinimumScaleFactor:": 1, "setNumberOfLines:": 1, "setText:": 1, "setAutoresizingMask:": 1,
+  "setMagnificationFilter:": 1, "setMinificationFilter:": 1, "setContentsGravity:": 1,
+  "setShadowColor:": 1, "setShadowOpacity:": 1, "setShadowRadius:": 1, "setShadowOffset:": 1,
 };
 function arity_of(name) {
   if (name in ARITY) return ARITY[name];
@@ -73,9 +81,10 @@ function host(cls) {
 function __send(t, s, a) {
   const want = arity_of(s);
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
+  if (s === "setImage:") IMAGES.set++;
   return host(s);
 }
-const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale"];
+const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
@@ -95,7 +104,7 @@ def dry_run(node, script, prefs):
 if (HOOKS.length < 3) throw new Error("no hooks were registered");
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
 for (const [t, f] of TIMERS) f();
-process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, lines: LINES}) + "\n");
+process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, lines: LINES}) + "\n");
 """
     tmp = os.path.join(ROOT, "src", ".dryrun.js")
     open(tmp, "w", encoding="utf-8").write(code)
@@ -194,8 +203,12 @@ def main():
             # a hook may log its own progress ("AniTime: clock made on ..."), but nothing may be an error:
             # the script logs failures as "...: <message>" with a caught exception, or "AniTime <hook>: <error>"
             bad_lines = [l for l in res["lines"] if "AniTime started" not in l and not l.startswith("AniTime: clock made on ")
-                         and not l.startswith("AniTime: image:") and ("Error" in l or "exception" in l.lower())]
+                         and ("Error" in l or "exception" in l.lower() or "no image" in l)]
             check(len(bad_lines) == 0, "dry run: no error was logged from inside the hooks" + (" (" + " | ".join(bad_lines) + ")" if bad_lines else ""))
+            # the whole point of the tweak: the digit views get their images (this is what failed on the phone:
+            # the date label showed, the digits stayed empty because no sprite image was ever made)
+            if not is_template:
+                check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
         for style in ("Static", "Animated"):
             prefs2 = dict(base); prefs2.update({"style": style, "scale": 1.3, "yOffset": -20, "timeFormat": "12-Hour"})
             r = dry_run(node, runnable, prefs2)
