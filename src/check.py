@@ -36,6 +36,20 @@ function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? 
 STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
+// how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
+// with another number of arguments fails the same way it does in jinsb ("%@ takes %lu argument(s), %lu given")
+const ARITY = {
+  "imageWithData:": 1, "whiteColor": 0, "blackColor": 0, "CGColor": 0, "currentLocale": 0,
+  "dateFormatFromTemplate:options:locale:": 3, "date": 0, "localeWithLocaleIdentifier:": 1,
+  "stringFromDate:": 1, "fontWithName:size:": 2, "systemFontOfSize:weight:": 2,
+  "animateWithDuration:animations:": 2, "valueForKey:": 1, "window": 0, "view": 0,
+  "superview": 0, "text": 0, "class": 0, "subviews": 0, "bounds": 0, "frame": 0, "hidden": 0,
+};
+function arity_of(name) {
+  if (name in ARITY) return ARITY[name];
+  let n = 0; for (let i = 0; i < name.length; i++) if (name[i] === ":") n++;
+  return (name.slice(-1) === "_" && n === 0) ? 1 : n;      // setFoo_ (the "_" form) takes one argument
+}
 function host(cls) {
   const fn = function () { return host("r"); };
   return new Proxy(fn, {
@@ -47,16 +61,21 @@ function host(cls) {
       if (k === "respondsToSelector_") return () => true;
       if (k === "text") return () => "";
       if (k === "alpha") return () => 1;
-      if (k === "call") return (s, a) => (s === "text" ? "" : s === "stringFromDate:" ? "1230" : host("r"));
+      if (k === "hidden") return () => false;
+      if (k === "call") return (s, ...a) => __send(null, s, a);
       if (typeof k !== "string") return undefined;
-      return (...a) => host("r");
+      return (...a) => __send(null, k, a);
     },
     apply() { return host("r"); },
   });
 }
+function __send(t, s, a) {
+  const want = arity_of(s);
+  if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
+  return host(s);
+}
 const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
-function __send(t, s, a) { return host(s); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
 function __after(t, f, rep) { TIMERS.push([t, f, rep]); return () => {}; }

@@ -41,7 +41,7 @@ function imageFromURI(uri) {
   try {
     const i = uri.indexOf(",");
     const body = i < 0 ? uri : uri.slice(i + 1);
-    image = cls("UIImage").call("imageWithData:", [body]);
+    image = cls("UIImage").call("imageWithData:", body);
   } catch (e) { log("AniTime: image: " + e); }
   imageCache[uri] = image;
   return image;
@@ -99,14 +99,14 @@ function makeDateLabel() {
     if (!label) return null;
     label.setBackgroundColor_(null);
     label.setTextAlignment_(1);                   // NSTextAlignmentCenter
-    label.setTextColor_(cls("UIColor").call("whiteColor", []));
-    let font = cls("UIFont").call("fontWithName:size:", ["HelveticaNeue-Light", 17]);
-    if (!font) font = cls("UIFont").call("systemFontOfSize:weight:", [17, 0.3]);
+    label.setTextColor_(cls("UIColor").call("whiteColor"));
+    let font = cls("UIFont").call("fontWithName:size:", "HelveticaNeue-Light", 17);
+    if (!font) font = cls("UIFont").call("systemFontOfSize:weight:", 17, 0.3);
     label.setFont_(font);
     label.setAdjustsFontSizeToFitWidth_(true);
     label.setMinimumScaleFactor_(0.7);
     label.setNumberOfLines_(1);
-    label.layer().setShadowColor_(cls("UIColor").call("blackColor", []).call("CGColor", []));
+    label.layer().setShadowColor_(cls("UIColor").call("blackColor").call("CGColor"));
     label.layer().setShadowOpacity_(0.65);
     label.layer().setShadowRadius_(1.6);
     label.layer().setShadowOffset_([0, 1]);
@@ -141,9 +141,9 @@ function makeClock(host) {
 // The date in the language of the device, as "Пятница, 30 декабря" (first letter in capitals, as AniTime did).
 function makeDateFormat() {
   const formatter = cls("NSDateFormatter").alloc().init();
-  const locale = cls("NSLocale").call("currentLocale", []);
+  const locale = cls("NSLocale").call("currentLocale");
   let template = null;
-  try { template = cls("NSDateFormatter").call("dateFormatFromTemplate:options:locale:", ["EEEEdMMMM", 0, locale]); } catch (e) {}
+  try { template = cls("NSDateFormatter").call("dateFormatFromTemplate:options:locale:", "EEEEdMMMM", 0, locale); } catch (e) {}
   formatter.setLocale_(locale);
   formatter.setDateFormat_(template || "EEEE, d MMMM");
   return formatter;
@@ -151,11 +151,11 @@ function makeDateFormat() {
 
 function updateClock(c, animate) {
   if (!c || !c.view) return;
-  const now = cls("NSDate").call("date", []);
+  const now = cls("NSDate").call("date");
   const formatter = cls("NSDateFormatter").alloc().init();
-  formatter.setLocale_(cls("NSLocale").call("localeWithLocaleIdentifier:", ["en_US_POSIX"]));
+  formatter.setLocale_(cls("NSLocale").call("localeWithLocaleIdentifier:", "en_US_POSIX"));
   formatter.setDateFormat_(use24h() ? "HHmm" : "hhmm");
-  const time = String(formatter.call("stringFromDate:", [now]));
+  const time = String(formatter.call("stringFromDate:", now));
   if (time.length < 4) return;
 
   if (time !== c.lastTime) {
@@ -173,7 +173,7 @@ function updateClock(c, animate) {
   let dateText = "";
   try {
     if (!c.dateFormatter) c.dateFormatter = makeDateFormat();
-    dateText = String(c.dateFormatter.call("stringFromDate:", [now]) || "");
+    dateText = String(c.dateFormatter.call("stringFromDate:", now) || "");
   } catch (e) {}
   if (dateText.length) dateText = dateText.charAt(0).toUpperCase() + dateText.slice(1);
   if (dateText !== c.lastDate) {
@@ -185,7 +185,7 @@ function updateClock(c, animate) {
         if (!firstDate && animate) {
           const label = c.dateLabel;
           label.setAlpha_(0);
-          cls("UIView").call("animateWithDuration:animations:", [0.35, () => label.setAlpha_(1)]);
+          cls("UIView").call("animateWithDuration:animations:", 0.35, () => label.setAlpha_(1));
         } else c.dateLabel.setAlpha_(1);
       } catch (e) {}
     }
@@ -227,7 +227,7 @@ function clockIndexFor(host) {
 // its ivar name, or, if iOS renamed it, as the label of the container that holds a clock string.
 function hideStockTime(host) {
   try {
-    const label = host.call("valueForKey:", ["_timeLabel"]);
+    const label = host.call("valueForKey:", "_timeLabel");
     if (label && label.respondsToSelector_("setHidden:")) {
       label.setHidden_(true);
       label.setAlpha_(0);
@@ -239,7 +239,7 @@ function hideStockTime(host) {
     for (let i = 0; i < subs.length; i++) {
       const v = subs[i];
       if (String(v.class()) !== "UILabel") continue;
-      const t = String(v.call("text", []) || "").trim();
+      const t = String(v.call("text") || "").trim();
       if (t.length >= 3 && t.length <= 12 && /^[0-9:.\s]+$/.test(t)) {
         v.setHidden_(true);
         v.setAlpha_(0);
@@ -295,7 +295,7 @@ function step() {
   if (!host) return;
   try {
     let inWindow = false;
-    try { inWindow = !!host.call("window", []); } catch (e) {}
+    try { inWindow = !!host.call("window"); } catch (e) {}
     if (!inWindow) {
       const i = clockIndexFor(host);
       if (i >= 0) clocks[i].running = false;
@@ -318,7 +318,7 @@ hook("SBFLockScreenDateView", "didMoveToWindow", (self, orig) => {
 // iOS 18 and later: the container is laid out by its view controller.
 hook("SBFLockScreenDateViewController", "viewDidLayoutSubviews", (self, orig) => {
   orig();
-  after(0, () => { try { schedule(self.call("view", [])); } catch (e) { log("AniTime viewDidLayoutSubviews: " + e); } });
+  after(0, () => { try { schedule(self.call("view")); } catch (e) { log("AniTime viewDidLayoutSubviews: " + e); } });
 });
 
 // ---------------------------------------------------------------- the minute timer
@@ -327,7 +327,7 @@ hook("SBFLockScreenDateViewController", "viewDidLayoutSubviews", (self, orig) =>
 every(1, () => {
   for (let i = 0; i < clocks.length; i++) {
     const c = clocks[i];
-    try { if (c.running && c.view && c.view.call("window", []) && !staticMode()) updateClock(c, true); } catch (e) { log("AniTime tick: " + e); }
+    try { if (c.running && c.view && c.view.call("window") && !staticMode()) updateClock(c, true); } catch (e) { log("AniTime tick: " + e); }
   }
 });
 
