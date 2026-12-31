@@ -122,7 +122,7 @@ const SCREEN = rec("UIWindow", { frame: [0, 0, 393, 852], safe: [59, 0, 34, 0], 
 const ROOT = rec("SBFluidSwitcherContentView", { frame: [0, 0, 393, 852] });
 sub(SCREEN, ROOT);
 const SWITCHER = rec("SBMainSwitcherControllerCoordinator", {});
-SWITCHER.data.root = ROOT;
+SWITCHER.data.root = SCREEN;
 const SWITCHER_VC = rec("SBMainSwitcherViewController");
 const MEDIA = rec("SBMediaController", {});
 const PLAYING = { app: null };
@@ -151,7 +151,7 @@ function makeCard(layout, frame) {
 }
 
 const CLASSES = ["UIWindow", "UIView", "UIButton", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "UIScreen",
-  "UIImpactFeedbackGenerator", "NSUserDefaults", "_UIBackdropView", "_UIBackdropViewSettings", "CAKeyframeAnimation",
+  "UIControl", "UIImpactFeedbackGenerator", "NSUserDefaults", "_UIBackdropView", "_UIBackdropViewSettings", "CAKeyframeAnimation",
   "NSValue", "CALayer", "SBMainSwitcherControllerCoordinator", "SBMainSwitcherViewController", "SBFluidSwitcherViewController",
   "SBMediaController", "SBFluidSwitcherItemContainer", "SBSwitcherAppSuggestionViewController", "SBAppSwitcherSettings",
   "SBApplication", "SBAppLayout", "SBDisplayItem"];
@@ -371,6 +371,7 @@ try {
   P(has("SBFluidSwitcherItemContainer", "didMoveToWindow"), "no SBFluidSwitcherItemContainer -didMoveToWindow hook");
   P(!has("SBFluidSwitcherItemContainer", "layoutSubviews"), "SBFluidSwitcherItemContainer -layoutSubviews is hooked (called every frame, it made the switcher crawl)");
   P(has("UIWindow", "sendEvent:"), "no UIWindow -sendEvent: hook");
+  P(has("UIControl", "touchesEnded:withEvent:"), "no UIControl -touchesEnded:withEvent: hook");
   P(has("SBMainSwitcherControllerCoordinator", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:"), "no coordinator transitionDidBegin hook");
   P(has("SBMainSwitcherControllerCoordinator", "switcherContentController:layoutStateTransitionDidEndWithTransitionContext:"), "no coordinator transitionDidEnd hook");
   P(has("SBMainSwitcherViewController", "viewDidAppear:"), "no SBMainSwitcherViewController -viewDidAppear: hook");
@@ -395,8 +396,8 @@ try {
   callHook("SBFluidSwitcherItemContainer", "didMoveToWindow", wrap(cardWeather));
   runTimers();
 
-  // ---- the button is on the switcher, top right: 55 x 25, 13 from the right, 10 under the safe area
-  const button = viewWithTag(ROOT, BUTTON);
+  // ---- the button is on the switcher's window, top right: 55 x 25, 13 from the right, 10 under the safe area
+  const button = viewWithTag(SCREEN, BUTTON);
   P(!!button, "the Close button was not put on the switcher's view");
   if (button) {
     P(Math.abs(button.frame[0] - (393 - 13 - 55)) < 0.01 && Math.abs(button.frame[2] - 55) < 0.01 && Math.abs(button.frame[3] - 25) < 0.01,
@@ -405,7 +406,7 @@ try {
     P(button.data.title === "Close", "the button's title is not Close: " + button.data.title);
     P(!button.hidden, "the button is hidden");
   }
-  P(!!viewWithTag(ROOT, BACKDROP), "the pill/backdrop behind the button is missing");
+  P(!!viewWithTag(SCREEN, BACKDROP), "the pill/backdrop behind the button is missing");
   P(ANIMKEYS.length === 0, "an animation was made before anything happened");
 
   // ---- the lock badge: the app playing now has one, the others do not
@@ -426,7 +427,7 @@ try {
   sendTouch(350, 81, 350, 81);
   runTimers();
   P(DELETED.length === 1 && DELETED[0] === "com.apple.mobilesafari", "Close did not close exactly Safari: " + JSON.stringify(DELETED));
-  P(!!viewWithTag(ROOT, BUTTON), "the button went away after the tap");
+  P(!!viewWithTag(SCREEN, BUTTON), "the button went away after the tap");
 
   // ---- a second tap: only Music (playing now) and Weather (locked) are left: nothing closes, the button shakes
   sendTouch(350, 81, 350, 81);
@@ -455,7 +456,7 @@ try {
 
   // ---- the tweak's switch off: button, badges and suggestions are put back
   switchTo(false);
-  P(!viewWithTag(ROOT, BUTTON) && !viewWithTag(ROOT, BACKDROP), "the switch off left the button on the switcher");
+  P(!viewWithTag(SCREEN, BUTTON) && !viewWithTag(SCREEN, BACKDROP), "the switch off left the button on the switcher");
   P(!viewWithTag(cardWeather, BADGE) && !viewWithTag(cardMusic, BADGE), "the switch off left lock badges on the cards");
   P(SUGGEST_VIEW.hidden === false, "the switch off did not put the suggestions back");
   P(Math.abs(scaleHook(wrap(rec("SBAppSwitcherSettings")), () => 0.9) - 0.9) < 1e-9, "the scale hook is not the original's when switched off");
@@ -466,7 +467,7 @@ try {
   // ---- and on again: the button comes back on a card event
   switchTo(true);
   runTimers();
-  P(!!viewWithTag(ROOT, BUTTON), "the switch on did not put the button back");
+  P(!!viewWithTag(SCREEN, BUTTON), "the switch on did not put the button back");
   P(!!viewWithTag(cardMusic, BADGE), "the switch on did not put the lock badges back");
 
   // ---- the locked apps are cleared from the settings

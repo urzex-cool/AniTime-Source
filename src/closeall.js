@@ -1,4 +1,4 @@
-// CloseAll 1.0.2 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
+// CloseAll 1.1.0 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
 // (github.com/nahtedetihw/CloseAll, com.nahtedetihw.closeall, iOS 15-16) ported to jinsb as a script tweak for
 // iOS 27.0 - 27.2.x.
 //
@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.0.2";
+const CA_VERSION = "1.1.0";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -51,6 +51,7 @@ const st = {
   locks: {},                 // app identifier (continuousExposeIdentifier, or bundle id) -> true
   button: null, backdrop: null, host: null, hostHash: "", buttonShown: false,
   raw: [], cardObj: {}, cardInfo: {}, stepQueued: false, wantShow: false,
+  switcherOpen: false, dumped: false,
   closing: false, touch: null, appliedReset: "",
   hiddenSuggestions: [],     // the suggestion views this tweak hid (put back when it is switched off)
   hooked: [], warned: {},
@@ -461,18 +462,6 @@ function topInset(host) {
   if (!t) { try { const w = host.window(); if (w) t = safeTopOf(w); } catch (e) {} }
   return t;
 }
-function hostFromCard(card) {
-  let v = card, top = null, n = 0;
-  while (v && n++ < 32) {
-    let sup = null;
-    try { sup = v.superview(); } catch (e) {}
-    if (!sup) break;
-    if (/Window$/.test(classOf(sup))) break;        // the window itself is not the switcher's view
-    v = sup; top = v;
-  }
-  if (top) return top;
-  try { return card.window(); } catch (e) { return null; }
-}
 function switcherRootView() {
   const info = switcherInfo();
   if (!info || !info.obj) return null;
@@ -514,6 +503,7 @@ function makeButton(frame) {
 }
 function hideButton() {
   st.buttonShown = false;
+  st.switcherOpen = false;
   try { if (st.button) st.button.setHidden_(true); } catch (e) {}
   try { if (st.backdrop) st.backdrop.setHidden_(true); } catch (e) {}
 }
@@ -522,23 +512,27 @@ function showButton() {
   try { st.button.setHidden_(false); } catch (e) {}
   try { if (st.backdrop) st.backdrop.setHidden_(false); } catch (e) {}
   st.buttonShown = true;
+  st.switcherOpen = true;
   try { if (st.host) { if (st.backdrop) st.host.bringSubviewToFront_(st.backdrop); st.host.bringSubviewToFront_(st.button); } } catch (e) {}
 }
 function detachButton() {
   try { if (st.button) st.button.removeFromSuperview(); } catch (e) {}
   try { if (st.backdrop) st.backdrop.removeFromSuperview(); } catch (e) {}
-  st.button = null; st.backdrop = null; st.host = null; st.hostHash = ""; st.buttonShown = false;
+  st.button = null; st.backdrop = null; st.host = null; st.hostHash = "";
+  st.buttonShown = false; st.switcherOpen = false;
 }
-// Puts the button on the switcher's view the first time, or when the switcher's view has changed.
+// Puts the button on the switcher's view the first time, or when the switcher's view has changed. The host is the
+// window the cards themselves are in (the switcher's own window, whatever it is): a view deeper in SpringBoard -
+// the window's root view - is on screen all the time, and the button put there stayed on the home screen (1.0.x).
 function attachButton(card) {
   if (!st.active) return;
   let host = (st.host && hasWindow(st.host)) ? st.host : null;
-  if (!host && card) host = hostFromCard(card);
+  if (!host && card) { try { host = card.window(); } catch (e) { host = null; } }
   if (!host) host = switcherRootView();
   if (!host) return;
   const hh = hashOf(host);
   if (!hh) return;
-  if (st.button && st.host && st.hostHash === hh) { showButton(); return; }
+  if (st.button && st.host && st.hostHash === hh) { return; }
   detachButton();
   const f = buttonFrameIn(host);
   const bd = makeBackdrop(f);
@@ -548,9 +542,85 @@ function attachButton(card) {
   const b = makeButton(f);
   if (!b) return;
   try { host.addSubview_(b); } catch (e) { cawarn("button add: " + e); return; }
-  st.host = host; st.hostHash = hh; st.button = b; st.buttonShown = false;
-  showButton();
-  calog("Close button on the switcher at " + Math.round(f[0]) + ", " + Math.round(f[1]));
+  st.host = host; st.hostHash = hh; st.button = b; st.buttonShown = false; st.switcherOpen = false;
+  calog("Close button on the switcher at " + Math.round(f[0]) + ", " + Math.round(f[1]) + " (" + classOf(host) + ")");
+}
+// Is that card container really on the screen: in a window, not hidden, not faded, its frame on the display, and
+// what -hitTest: finds at its middle is the card itself (nothing above it: home screen, an app). The switcher's
+// views stay in SpringBoard after it is closed - that is why the button put on them stayed everywhere.
+function cardVisible(card) {
+  if (!card) return false;
+  let w = null;
+  try { w = card.window(); } catch (e) { return false; }
+  if (!w) return false;
+  try { if (w.isHidden()) return false; } catch (e) {}
+  let v = card, n = 0, cx = 0, cy = 0, have = false;
+  while (v && n++ < 8) {
+    try { if (v.isHidden()) return false; } catch (e) {}
+    try { if (Number(v.alpha()) < 0.05) return false; } catch (e) {}
+    if (!have) {
+      try {
+        const r = card.call("convertRect:toView:", card.bounds(), null);
+        const wb = w.bounds();
+        if (!r || r.length < 4 || !wb || wb.length < 4) return false;
+        const cw = Number(r[2]), ch = Number(r[3]);
+        if (!(cw > 40 && ch > 40)) return false;
+        cx = Number(r[0]) + cw / 2; cy = Number(r[1]) + ch / 2;
+        if (!(cx > 0 && cx < Number(wb[2]) && cy > 0 && cy < Number(wb[3]))) return false;
+        have = true;
+      } catch (e) { return false; }
+    }
+    try { v = v.superview(); } catch (e) { v = null; }
+  }
+  if (!have) return false;
+  let hv = null;
+  try { hv = w.call("hitTest:withEvent:", [cx, cy], null); } catch (e) { return true; }
+  const ch = hashOf(card);
+  let k = 0;
+  while (hv && k++ < 12) {
+    try { if (hashOf(hv) === ch) return true; } catch (e) {}
+    try { hv = hv.superview(); } catch (e) { hv = null; }
+  }
+  return false;
+}
+// Show the button while a card is on the screen; hide it otherwise. Called from the tick and after card events.
+function refreshVisibility(optimistic) {
+  if (!st.active) return;
+  let vis = false;
+  for (const h in st.cardObj) {
+    let ok = false;
+    try { ok = cardVisible(st.cardObj[h]); } catch (e) {}
+    if (ok) { vis = true; break; }
+    try { if (!st.cardObj[h].window()) { delete st.cardObj[h]; delete st.cardInfo[h]; } } catch (e) {}
+  }
+  if (!vis && optimistic && st.button) vis = true;      // a card just came in: show now, the tick hides it if it is not there
+  if (vis) {
+    if (st.switcherOpen || !st.button) return;
+    showButton();
+    st.switcherOpen = true;
+    calog("switcher on screen");
+  } else if (st.switcherOpen) { hideButton(); calog("switcher gone"); }
+}
+// One look at the view the cards live in, into the app's log: the classes above a card and what -switcherInfo finds.
+function dumpChain(card) {
+  if (st.dumped) return;
+  st.dumped = true;
+  try {
+    let v = card, out = [], n = 0;
+    while (v && n++ < 8) {
+      let s = "?";
+      try { s = classOf(v); } catch (e) {}
+      let f = ""; try { const fr = v.frame(); f = Math.round(fr[0]) + "," + Math.round(fr[1]) + "," + Math.round(fr[2]) + "," + Math.round(fr[3]); } catch (e) {}
+      let hd = ""; try { if (v.isHidden()) hd = " hidden"; } catch (e) {}
+      let al = ""; try { al = " a" + Math.round(Number(v.alpha()) * 100); } catch (e) {}
+      let wn = ""; try { wn = v.window() ? " win" : " nowin"; } catch (e) {}
+      out.push(s + "[" + f + hd + al + wn + "]");
+      try { v = v.superview(); } catch (e) { v = null; }
+    }
+    calog("card chain: " + out.join(" <- "));
+    const sw = switcherInfo();
+    calog("switcher controller: " + (sw ? sw.name : "none"));
+  } catch (e) { calog("chain: " + e); }
 }
 // prunes the cards whose view has left the window; true while any of them is still on screen
 function pruneCards() {
@@ -631,8 +701,15 @@ function handleTouch(win, event) {
 function installTouchHook() {
   installHook("UIWindow", "sendEvent:", (self, orig, event) => {
     orig(event);
-    if (!st.active || !st.buttonShown) return;     // the switcher is not there: no call into SpringBoard at all
+    if (!st.active || !st.switcherOpen) return;     // the switcher is not there: no call into SpringBoard at all
     try { handleTouch(self, event); } catch (e) { cawarn("sendEvent: " + e); }
+  });
+  // the button's own tap: UIKit sends touchesEnded: to the control that was touched (a UIControl method, called
+  // only when something in SpringBoard is tapped - rare), so the tap does not depend on where the touch landed
+  installHook("UIControl", "touchesEnded:withEvent:", (self, orig, touches, event) => {
+    orig(touches, event);
+    if (!st.active || !st.button) return;
+    try { if (self.isEqual_(st.button)) closeAllApps(); } catch (e) {}
   });
 }
 
@@ -664,7 +741,7 @@ function drain() {
   const raw = st.raw.splice(0, st.raw.length);
   const seen = {};
   const np = raw.length ? nowPlayingCached() : "";
-  let last = null, anyWin = false;
+  let last = null;
   for (let i = 0; i < raw.length; i++) {
     const card = raw[i];
     const h = hashOf(card);
@@ -674,29 +751,30 @@ function drain() {
     try { w = card.window(); } catch (e) {}
     if (!w) { delete st.cardObj[h]; delete st.cardInfo[h]; continue; }
     st.cardObj[h] = card;
-    anyWin = true;
     last = card;
     try { updateCard(h, card, np); } catch (e) { cawarn("card: " + e); }
   }
-  try {
-    if (raw.length && !anyWin && !pruneCards()) hideButton();     // the cards left the window: the switcher is gone
-    if (last) { if (!st.button || !st.buttonShown) attachButton(last); }
-    else if (st.wantShow) { st.wantShow = false; attachButton(null); }
-  } catch (e) { cawarn("button step: " + e); }
+  const want = st.wantShow;
   st.wantShow = false;
+  try {
+    if (last) {
+      try { dumpChain(last); } catch (e) {}
+      attachButton(last);
+    } else if (want) attachButton(null);
+    refreshVisibility(!!last || want);
+  } catch (e) { cawarn("button step: " + e); }
 }
-// The card's own events: it came into (or left) the window, or it now shows another app (the switcher reuses its
-// views). Only these — a hook on -layoutSubviews was called on every frame of the switcher's animation, and each
-// hook call is a fault in SpringBoard's main thread that waits for this app.
-const CA_CARD_EVENTS = ["didMoveToWindow", "_updateSnapshotViewWithAppLayout:", "prepareForReuse", "setContentView:"];
+// The card's own event: it came into (or left) the window. Only this one - a hook on -layoutSubviews was called on
+// every frame of the switcher's animation, and each hook call is a fault in SpringBoard's main thread that waits
+// for this app.
 function installCardHooks() {
-  const fn = (self, orig, ...rest) => {
-    orig(...rest);
+  const fn = (self, orig) => {
+    orig();
     if (st.active) cardEvent(self);
   };
   for (const name of CA_CARD_CLASSES) {
     if (!cls(name)) continue;
-    for (const sel of CA_CARD_EVENTS) installHook(name, sel, fn);
+    installHook(name, "didMoveToWindow", fn);
   }
 }
 function installSwitcherHooks() {
@@ -763,12 +841,12 @@ function installSettingsHooks() {
   });
 }
 
-// ------------------------------------------------------------------ the tick: let go of a host that has left the window
-// (no views() here: that walk of every view through the bridge holds SpringBoard's main thread for seconds)
+// ------------------------------------------------------------------ the tick: is the switcher still on the screen?
 function tick() {
   if (!st.active) return;
-  if (st.button && !hasWindow(st.button)) detachButton();
-  try { if (st.buttonShown) pruneCards(); } catch (e) {}
+  if (st.button && !hasWindow(st.button)) { detachButton(); st.switcherOpen = false; }
+  if (!st.button) return;
+  try { refreshVisibility(false); } catch (e) {}
 }
 
 // ------------------------------------------------------------------ start, settings, the switch
@@ -809,7 +887,7 @@ function start() {
   installSuggestionHooks();
   installSettingsHooks();
   installTouchHook();
-  every(2, () => { try { tick(); } catch (e) { cawarn("tick: " + e); } });
+  every(1, () => { try { tick(); } catch (e) { cawarn("tick: " + e); } });
   log("CloseAll started on " + (typeof device !== "undefined" ? device.model + " iOS " + device.system : "?") +
       " (" + st.hooked.length + " hook(s): " + st.hooked.join(", ") + ")");
 }

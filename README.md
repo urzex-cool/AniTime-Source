@@ -85,39 +85,47 @@ The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDe
 
 ## CloseAll (closes every app of the app switcher), ported too
 
-The jailbreak tweak **CloseAll 1.0.2** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
+The jailbreak tweak **CloseAll 1.1.0** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
 `src/closeall.js` + `src/closeall.json`.
 
-* **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the app
-  switcher's own view (the topmost view above a card, else `SBMainSwitcherViewController`'s view), on a translucent
-  pill, so it comes and goes with the switcher. (The original's `_UIBackdropView` blur is left out: that private
-  class is what the newer systems build their glass with, and style 4005 there is no longer a small pill.)
-* **Cheap hooks — why it lagged.** Each hook call is a fault in SpringBoard's main thread that waits for jinsb to
-  answer, and each message through the bridge costs SpringBoard's main thread a turn. So: no `views()` (that walks
-  every view of every window through the bridge — seconds, it froze the switcher mid-animation in 1.0.0); no hook on
-  a card's `-layoutSubviews` (called every frame of the animation); the card hooks only queue a step (0.12 s at
-  most) and make no call at all; what a class answers (`respondsToSelector:`) is asked once and kept; the app
-  playing now is read once in 3 s; a card's badge is touched only when its lock state changes. The touch hook
-  (`-sendEvent:`) does nothing while the switcher is not up.
-* **Close.** A tap closes every app of the switcher that is not locked and is not the one playing now
-  (`-_deleteAppLayoutsMatchingBundleIdentifier:` on the switcher, or one layout at a time with
-  `-_deleteAppLayout:forReason:`; the layouts come from `-recentAppLayouts` or, if that is not there, from the cards
-  the script has seen). When there is nothing to close the button shakes, as the original does. The tap is the
-  touch's beginning and end on the button: its rectangle, or `-hitTest:withEvent:` landing on it.
+* **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the window
+  the switcher's cards are in (`card.window()`), on a translucent pill. The switcher's views stay in SpringBoard
+  after it is closed (1.0 put the button on the window's root view and it stayed on the home screen), so the
+  button is shown and hidden by the script itself.
+* **When it shows.** Once a second, and after a card appears: a card container must be in a window, its ancestors
+  not hidden nor faded, its frame on the display, and what `-hitTest:withEvent:` finds at its middle must be the
+  card itself (nothing above it: home screen, an app). That is also the switch for the touch hook: while the
+  switcher is not on screen the `-sendEvent:` hook makes no call into SpringBoard at all.
+* **Close.** A tap is caught two ways: `UIControl -touchesEnded:withEvent:` on the button itself (UIKit sends it
+  the touches of the control that was tapped — rare in SpringBoard), and, while a card is on screen, the touch's
+  start and end in `-[UIWindow sendEvent:]` being on the button's rectangle or its hit-test. It closes every app of
+  the switcher that is not locked and is not the one playing now
+  (`-_deleteAppLayoutsMatchingBundleIdentifier:`, or one layout at a time with `-_deleteAppLayout:forReason:`; the
+  layouts come from `-recentAppLayouts` or, if that is not there, from the cards the script has seen). When there
+  is nothing to close the button shakes, as the original does.
 * **Lock.** Swipe down on an app's card in the switcher to lock or unlock it: the card gets a lock badge (a 35 pt
   circle with `lock.fill` above its top left) and the app is kept by Close. The app playing now
   (`SBMediaController`) is kept too. The locked apps are remembered between resprings in SpringBoard's own user
   defaults (`com.urzex.closeall.locks`); the `resetLocks` setting clears them.
 * **Suggestions** (`SBSwitcherAppSuggestionViewController`) are hidden, and the switcher's cards are made smaller
   (`SBAppSwitcherSettings -deckSwitcherPageScale` × 0.97, 0.87 on a 320 pt wide screen, and +30 pt of spacing).
+* **Cheap hooks — why it lagged.** Each hook call is a fault in SpringBoard's main thread that waits for jinsb to
+  answer, and each message through the bridge costs SpringBoard's main thread a turn. So: no `views()` (that walks
+  every view of every window through the bridge — seconds, it froze the switcher mid-animation in 1.0.0); a card
+  is hooked only for `-didMoveToWindow` (not `-layoutSubviews`, called every frame of the animation, nor its
+  reuse methods); the card hook makes no call into SpringBoard at all and only queues a step (0.12 s at most);
+  what a class answers (`respondsToSelector:`) is asked once and kept; the app playing now is read once in 3 s; a
+  card's badge is touched only when its lock state changes.
 * **What a script cannot do.** A block and a C function cannot be given to SpringBoard from a script, so there is
-  no target-action for the button and no sound: taps and swipes are read in `-[UIWindow sendEvent:]` (the touch
-  still goes on), as ControlCenter18 does; the badge has no animation.
+  no target-action for the button and no sound: the badge has no animation.
 * **The cards of iOS 27** are `SBFluidSwitcherItemContainer` views (`SBFluidSwitcherItemContainer` with its
-  `appLayout`; `SBReusableSnapshotItemContainer` / `SBAppSwitcherPageView` are asked for too). Every hook checks
-  that its class exists first and logs what it found, so a missing class only means a missing part. What the log
-  says ("CloseAll: Close tapped", "closed N app(s), kept K", "no app layouts from the switcher") tells where a
-  tap stopped if the button does nothing on a device.
+  `appLayout`; `SBReusableSnapshotItemContainer` is asked for too). Every hook checks that its class exists first
+  and logs what it found, and the start line of the log lists the hooks that went in.
+* **The log** (jinsb's Log tab) says where a tap stopped: "CloseAll: Close tapped", "closed N app(s), kept K",
+  "no app layouts from the switcher". The first time a card is seen it also writes the classes above it
+  (`card chain: SBFluidSwitcherItemContainer[...] <- SBFluidSwitcherContentView[...] <- UIWindow[...]`, with each
+  view's frame, hidden and alpha) — that is what the switcher's view tree on a device looks like, and what the
+  visibility check is tuned against.
 
 Settings: `buttonTitle`, `lockNowPlaying`, `hideSuggestions`, `shrinkCards`, `resetLocks`. `src/ca_check.py` is its
 check: the manifest, `node --check`, and a dry run against a stand-in SpringBoard with cards, app layouts, the
