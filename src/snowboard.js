@@ -295,9 +295,12 @@ function xzDecompress(src) {
       if (src[p] === 0) break;                       // the index: the end of the blocks
       // the block header size is one byte: (the byte + 1) * 4 - it includes itself and the CRC32 at its end
       const headerSize = (src[p] + 1) * 4, headerStart = p + 1;
-      // block header: flags (a filter count - 1 in the low two bits), filters, padding, CRC32 (4 bytes)
+      // block header: flags (filter count - 1 in the low two bits; 0x40 = a compressed size follows, 0x80 = an
+      // uncompressed size follows - each a varint), then the filters (id, props size, props), padding, CRC32
       const flags = src[headerStart]; const nf = (flags & 0x03) + 1;
       let hp = headerStart + 1, dictProp = 0;
+      if (flags & 0x40) { const cs = readVarint(src, hp); if (!cs) return null; hp += cs.bytes; }
+      if (flags & 0x80) { const us = readVarint(src, hp); if (!us) return null; hp += us.bytes; }
       for (let f = 0; f < nf; f++) {
         const id = readVarint(src, hp); if (!id) return null; hp += id.bytes;
         const ps = readVarint(src, hp); if (!ps) return null; hp += ps.bytes;   // props size
