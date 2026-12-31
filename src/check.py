@@ -63,22 +63,27 @@ const ARITY = {
   "setMinimumScaleFactor:": 1, "setNumberOfLines:": 1, "setText:": 1, "setAutoresizingMask:": 1,
   "setMagnificationFilter:": 1, "setMinificationFilter:": 1, "setContentsGravity:": 1,
   "setShadowColor:": 1, "setShadowOpacity:": 1, "setShadowRadius:": 1, "setShadowOffset:": 1,
+  // the "_" spelling Script.m also accepts: it turns the last underscore into ":" and the rest of the
+  // name's underscores into ":" only where a new part of the selector starts (addAnimation_forKey_ has two)
+  "setImage_": 1, "setHidden_": 1, "setAlpha_": 1, "setFrame_": 1, "setTag_": 1,
+  "setValue_forKey_": 2, "valueForKey_": 1, "setValues_": 1, "setDuration_": 1, "setRepeatCount_": 1,
+  "setRemovedOnCompletion_": 1, "setCalculationMode_": 1, "setKeyTimes_": 1, "setTimingFunction_": 1,
+  "addAnimation_forKey_": 2, "removeAnimationForKey_": 1, "addSubview_": 1,
+  "setBackgroundColor_": 1, "setOpaque_": 1, "setUserInteractionEnabled_": 1, "setClipsToBounds_": 1,
+  "setAutoresizingMask_": 1, "setMagnificationFilter_": 1, "setMinificationFilter_": 1,
+  "setContentsGravity_": 1, "imageWithData_": 1, "dataWithBase64EncodedString_": 1,
+  "stringFromDate_": 1, "animationWithKeyPath_": 1, "functionWithName_": 1,
 };
+// the selector in the one spelling the stand-in's branches compare: the "_" form Script.m accepts is the same
+// method, so removeAnimationForKey_ reaches the branch of removeAnimationForKey: (as addAnimation_forKey_ does)
+function plain_sel(name) {
+  if (name.slice(-1) !== "_" || name.indexOf(":") >= 0) return name;
+  return name.slice(0, -1).replace(/_/g, ":") + ":";
+}
 function arity_of(name) {
   if (name in ARITY) return ARITY[name];
-  // the "_" form of a selector: addAnimation_forKey_ is addAnimation:forKey: (Script.m turns the last
-  // underscore into ":" and n - 1 of the others too) - so count its underscores, not its colons
-  if (name.slice(-1) === "_" && name.indexOf(":") < 0) {
-    let n = 0; for (let i = 0; i < name.length; i++) if (name[i] === "_") n++;
-    return n;
-  }
-  let n = 0; for (let i = 0; i < name.length; i++) if (name[i] === ":") n++;
-  return n;
-}
-// the selector as the object would spell it: addAnimation_forKey_ -> addAnimation:forKey:, setFrame_ -> setFrame:
-function plain_sel(name) {
-  if (name.slice(-1) === "_" && name.indexOf(":") < 0) return name.slice(0, -1).replace(/_/g, ":") + ":";
-  return name;
+  // anything not in the table is taken as the getter-like call it looks like: no arguments
+  return 0;
 }
 function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
@@ -110,11 +115,10 @@ function __send(t, s, a) {
   // a view remembers that the script hid it, as a real one does; what the script asks it afterwards
   // (-hidden) is the question "is it hidden already: skip my alpha", so the stand-in answers false
   // there: both messages of the hide then reach the log and every view shows up in it.
-  // The selectors are compared without the underscore form (the bridge sends "setHidden:" but arrity_of
-  // reads "setHidden_" as one argument, so the script's calls arrive in either spelling)
-  if ((s === "setHidden:" || s === "setHidden_") && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
-  if ((s === "setAlpha:" || s === "setAlpha_") && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
-  if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
+  // (the selector was put into its ":" spelling above, so one branch serves both spellings)
+  if (s === "setHidden:" && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
+  if (s === "setAlpha:" && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
+  if (s === "setImage:" && a[0]) IMAGES.set++;
   if (s === "setTag:") { if (t) TAG.set(t, a[0]); return host(s); }
   if (s === "setValue:forKey:") { if (t) { const m = valuesAt(t); m[a[1]] = a[0]; VALUES.set(t, m); } return host(s); }
   if (s === "valueForKey:") { const v = valuesAt(t)[a[0]]; return v === undefined ? null : v; }
@@ -129,8 +133,12 @@ function __send(t, s, a) {
   if (s === "class") return cls();
   if (s === "subviews") return (t && SUBS.get(t)) || [];
   if (s === "superview") return (t && SUPER.get(t)) || null;
-  // the frame of a view in the stand-in: the probe's time block sits high in the container (0,120 300x92)
-  if (s === "bounds" || s === "frame") return (t && FRAMES.has(t)) ? FRAMES.get(t) : [0, 0, 393, 852];
+  // the frame of a view in the stand-in: only what the probe (or the script's own setFrame:) gave the
+  // object. A view the probe gave no frame answers an empty rect, as one not laid out yet does: a full screen
+  // rect would pass the script's own size test and the stock time block would never be noted.
+  // The container's bounds are the screen's, as they are on a real lock screen.
+  if (s === "bounds") return (t && FRAMES.has(t)) ? FRAMES.get(t) : [0, 0, 393, 852];
+  if (s === "frame") return (t && FRAMES.has(t)) ? FRAMES.get(t) : [0, 0, 0, 0];
   if (s === "setFrame:") { if (t) FRAMES.set(t, a[0]); return host(s); }
   if (s === "window") return host("w");
   if (s === "hidden") return false;
