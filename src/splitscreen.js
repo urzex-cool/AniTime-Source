@@ -1,348 +1,580 @@
 // ======================================================================
-// SplitScreen for jinsb (iOS 27.0 - 27.2.x) - a script tweak from a source.
+// SplitScreen Duo for jinsb (iOS 27.0 - 27.2.x) - a script tweak from a source.
 //
-// Two apps opened as jinsb's built-in MilkyWay floating windows (MWWindowView) are snapped into
-// a vertical split: the top window in a top pane, the second one in a bottom pane, with a dark
-// grabber divider between them. The apps themselves are still MilkyWay's windows and keep
-// running; this script only sets their frames and asks MilkyWay to lay the hosted scene out
-// again (the same thing the MilkyWay resize does, and the same scale-mode preference file
-// SplitSnap uses).
+// The jinsb script port of the JinsbSplitScreen package (the zip in the repository): a vertical
+// split screen of two independent panes, without MilkyWay. Each pane hosts an app by its bundle
+// id; the panes are two rounded UIViews of a full-screen UIWindow of our own (tagged, so a later
+// run hides the window an earlier run left), with a dark grabber divider between them.
 //
-// What it does:
-//   - picks the two topmost open MWWindowView windows (by frame y; the chosen pair is kept
-//     while both stay open, so a third window never reshuffles the split);
-//   - sets the top/bottom frames for the 50/50, 30/70 and 20/80 presets, with the status bar /
-//     Dynamic Island and Home Indicator insets and a gap of the chosen thickness;
-//   - puts a dark divider in the gap (a UIView added over the MilkyWay window host, tagged so
-//     a later run finds and removes the one an earlier run left behind). On it:
-//       drag up/down   - resize the split (15%..85%); the ratio stays until settings change
-//                        or the pair of windows changes;
-//       double tap     - swap the two windows;
-//       swipe left/right - swap the two windows;
-//     touches are read in -[UIWindow sendEvent:] (no blocks can cross the script bridge, so
-//     there is no target-action or gesture recognizer); touches on the divider go to the
-//     divider view and never reach the home screen icons underneath it;
-//   - the "collapse" setting squeezes one window into a 56 pt strip (the other takes the rest);
-//   - "swap" and changes of the preset/gap/insets/collapse settings re-snap at once;
-//   - with "auto" on, MWWindowView -didMoveToWindow queues a check and a 2 s timer repeats it,
-//     so two windows that are opened later are snapped too. Once the chosen pair is valid and
-//     still open, the timer makes no views() walk at all.
+// How an app gets into a pane (the package's PrivateSceneBridge, through the script bridge):
+//   SBApplicationController -applicationWithBundleIdentifier: -> the SBApplication
+//   FBSceneManager -sceneWithIdentifier: or -scenes        -> the app's FBScene (it exists once
+//                                                             the app has been opened at least once)
+//   scene -uiPresentationManager -createPresenterWithIdentifier: -activate -> -presentationView
+// The presentation view is a plain UIView of SpringBoard's process that draws the app's scene:
+// it is put into the pane and given the pane's frame. What a script cannot do: pass a block to
+// SpringBoard, so -[FBScene updateSettingsWithBlock:] (the package's per-scene resize) is not
+// called - the view is resized instead, and an app that lays itself out by its scene's settings
+// may draw at the old size. An app without a scene yet (never opened) gets a fallback pane with
+// its name and bundle id.
 //
-// Limits of a script tweak (jinsb's bridge): no launch of apps (open them as MilkyWay windows
-// first), no per-app state of its own (the apps keep their own state inside MilkyWay), no PiP
-// snapshots. The whole split lives in SpringBoard and goes away with SplitScreen off.
+// Touches are read in -[UIWindow sendEvent:] (a block cannot cross the bridge, so there is no
+// target-action and no gesture recognizer):
+//   divider  drag up/down  - resize between 22% and 78%, released values snap to 30/50/70;
+//            double tap    - back to 50/50;
+//            hold 0.5 s    - the menu: Swap, Replace top, Replace bottom, Reset 50 / 50,
+//                            Collapse top, Collapse bottom;
+//   picker   the installed apps (LSApplicationWorkspace -allInstalledApplications), a tap picks
+//            the app of the slot, a drag scrolls the list, a tap outside closes it;
+//   restore  the pill that appears while one window is collapsed: a tap gives the second window
+//            back.
+//
+// The session (the two bundle ids, the ratio, the collapsed window) is saved in SpringBoard's
+// own user defaults (com.jinsb.splitscreen.session.v1) and restored when the tweak is switched
+// on again. Settings (package.json "prefs"): topApp, bottomApp, preset, gap, topInset,
+// bottomInset, collapse, swap, divider, resetLayout.
+//
+// Nothing here was run on a device: the private selectors above are called as the package calls
+// them, guarded by try/catch (a missing class or selector only logs). The kernel of the screen
+// is not changed: the split is a window over SpringBoard (the home screen shows under it).
 // ======================================================================
 
-const SS_DIVIDER_TAG = 1397771332;      // our divider view; also finds an earlier run's divider
-const SS_GRABBER_TAG = 1397771333;
-const SS_STRIP_HEIGHT = 56;             // the compact strip, pt
-const SS_MIN_FRACTION = 0.15;
-const SS_MAX_FRACTION = 0.85;
-const SS_SCALE_PLIST = "/var/mobile/Library/Preferences/com.milkyway.reborn.scalemode.plist";
+const SD_WINDOW_TAG = 1397780001;
+const SD_TOP_TAG = 1397780002;
+const SD_BOTTOM_TAG = 1397780003;
+const SD_DIVIDER_TAG = 1397780004;
+const SD_GRABBER_TAG = 1397780005;
+const SD_RESTORE_TAG = 1397780006;
+const SD_PICKER_TAG = 1397780007;
+const SD_DEFAULTS_KEY = "com.jinsb.splitscreen.session.v1";
+const SD_MIN = 0.22;
+const SD_MAX = 0.78;
+const SD_SNAP_TOL = 0.045;
+const SD_DIVIDER_H = 20;
+const SD_ROW_H = 44;
+const SD_PICKER_MAX = 60;
+const SD_DEFAULT_TOP = "com.apple.mobilesafari";
+const SD_DEFAULT_BOTTOM = "com.apple.mobilenotes";
+const SD_DEFAULT_APPS = [
+  ["com.apple.mobilesafari", "Safari"], ["com.apple.mobilenotes", "Notes"],
+  ["com.apple.MobileSMS", "Messages"], ["com.apple.mobilecal", "Calendar"],
+  ["com.apple.mobilemail", "Mail"], ["com.apple.Maps", "Maps"],
+  ["com.apple.DocumentsApp", "Files"], ["com.apple.Preferences", "Settings"]
+];
+const SD_MENU = [
+  ["swap", "Swap"], ["rtop", "Replace top"], ["rbot", "Replace bottom"],
+  ["half", "Reset 50 / 50"], ["ctop", "Collapse top"], ["cbot", "Collapse bottom"]
+];
 
 let enabled = false;
-let roles = [];                         // [topHash, bottomHash] as strings; the two chosen windows
-let windowsByHash = {};                 // hash -> MWWindowView (the latest proxy jinsb gave us)
-let prefSwap = false;                   // the last value of the "swap" setting we acted on
-let customRatio = null;                 // divider drag ratio; null = use the preset
-let divider = null;                     // { view, grabber, host }
-let band = null;                        // { y, h, w, usable } of the divider on screen, for touches
-let touch = null;                       // the divider touch in progress
+let rootWin = null, container = null, topPane = null, bottomPane = null;
+let divider = null, restoreBtn = null, restoreLabel = null;
+let menuPanel = null, menuItems = [];
+let picker = null;                       // { slot, items, scroll, ... } while the picker is up
+let slots = { top: { bid: "", name: "" }, bottom: { bid: "", name: "" } };
+let hosts = { top: null, bottom: null }; // { view, presenter, fallback }
+let ratio = 0.5;
+let collapsed = "";                      // "" | "top" | "bottom"
+let box = { W: 0, H: 0, usable: 0, gap: 0, divY: 0 };
+let restoreRect = [0, 0, 0, 0];
+let touch = null;
 let dragQueued = false;
 let pendingRatio = null;
 let lastTapAt = 0;
-let lastTapY = -1;
+let prefSnap = null;
 let lastLogKey = "";
-let scaleKey = "";
 let hooksInstalled = false;
-let windowsHookOK = false;
-let scaleModeWarned = false;
 
-function sslog(s) { log("[SplitScreen] " + s); }
-function ssnum(v, fallback) { const n = Number(v); return isFinite(n) ? n : fallback; }
-function ssclamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
-function sspresetRatio() {
-  const p = String(pref("preset") || "50/50");
-  return p === "30/70" ? 0.30 : p === "20/80" ? 0.20 : 0.50;
+function sdlog(s) { log("[SplitScreen] " + s); }
+function sdnum(v, d) { const n = Number(v); return isFinite(n) ? n : d; }
+function sdclamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+function prefStr(k, d) { const v = pref(k); return (v === null || v === undefined) ? d : String(v); }
+function listOf(x) {
+  if (!x) return [];
+  try { if (x.allObjects) x = x.allObjects(); } catch (e) {}
+  if (x && x.length !== undefined) return x;
+  return [];
 }
-function sscollapse() { return String(pref("collapse") || "None"); }
-function ssswapPref() { return !!pref("swap"); }
-function ssautoPref() { return pref("auto") !== false; }
-function ssdividerPref() { return pref("divider") !== false; }
-function ssscalePref() { return pref("scaleMode") !== false; }
-
-// jinsb makes a new JS wrapper every time an object crosses the bridge, so two references to
-// one view are never ===; -isEqual: is what tells them apart.
+// jinsb gives a new JS wrapper for one object every time it crosses the bridge; -isEqual: is
+// what tells two references to one view apart.
 function sameObject(a, b) {
   if (!a || !b) return false;
   if (a === b) return true;
   try { return !!a.isEqual_(b); } catch (e) { return false; }
 }
-
-// ------------------------------------------------------------------ MilkyWay windows
-
-function hashOf(w) {
-  try {
-    const h = w.hash();
-    if (h === null || h === undefined) return "";
-    return String(Number(h));
-  } catch (e) { return ""; }
+function presetRatio(p) { return p === "30/70" ? 0.30 : p === "70/30" ? 0.70 : 0.50; }
+function collapseKey(c) { return c === "Top window" ? "top" : c === "Bottom window" ? "bottom" : ""; }
+function snapRatio(v) {
+  const pts = [0.30, 0.50, 0.70];
+  for (let i = 0; i < pts.length; i++) if (Math.abs(v - pts[i]) <= SD_SNAP_TOL) return pts[i];
+  return v;
 }
-function frameOf(w) {
-  try {
-    const f = w.frame();
-    if (f && f.length >= 4) {
-      return [ssnum(f[0], 0), ssnum(f[1], 0), ssnum(f[2], 0), ssnum(f[3], 0)];
-    }
-  } catch (e) {}
-  return [0, 0, 0, 0];
-}
-function isWindowOpen(w) {
-  try { return !!w.isOpen(); } catch (e) { return true; }
-}
-function openWindows() {
-  let all = [];
-  try { all = views("MWWindowView") || []; } catch (e) { sslog("views(MWWindowView): " + e); return []; }
-  const out = [];
-  for (let i = 0; i < all.length; i++) {
-    const w = all[i];
-    if (!isWindowOpen(w)) continue;
-    try { if (w.hidden && w.hidden()) continue; } catch (e) {}
-    out.push(w);
-  }
-  return out;
-}
-function mapWindows(wins) {
-  const map = {};
-  for (let i = 0; i < wins.length; i++) {
-    const h = hashOf(wins[i]);
-    if (h) map[h] = wins[i];
-  }
-  return map;
-}
-function rolesStillOpen() {
-  if (roles.length !== 2) return false;
-  const a = windowsByHash[roles[0]], b = windowsByHash[roles[1]];
-  if (!a || !b) return false;
-  return isWindowOpen(a) && isWindowOpen(b);
+function nameFor(bid) {
+  for (let i = 0; i < SD_DEFAULT_APPS.length; i++) if (SD_DEFAULT_APPS[i][0] === bid) return SD_DEFAULT_APPS[i][1];
+  return bid || "?";
 }
 
-// Chooses the two windows to split: the pair already chosen stays while both are open; a new
-// pair is the two topmost windows by frame y (then x). The swap setting reverses the pair.
-function ensureRoles(wins) {
-  const map = mapWindows(wins);
-  windowsByHash = map;
-  if (roles.length === 2 && map[roles[0]] && map[roles[1]]) {
-    prefSwap = ssswapPref();
-    return [map[roles[0]], map[roles[1]]];
-  }
-  roles = [];
-  customRatio = null;
-  if (wins.length < 2) return null;
+// ------------------------------------------------------------------ settings
 
-  const sorted = wins.slice().sort(function (a, b) {
-    const fa = frameOf(a), fb = frameOf(b);
-    if (Math.abs(fa[1] - fb[1]) > 1) return fa[1] - fb[1];
-    if (Math.abs(fa[0] - fb[0]) > 1) return fa[0] - fb[0];
-    const ha = hashOf(a), hb = hashOf(b);
-    return ha < hb ? -1 : ha > hb ? 1 : 0;
-  });
-  const ha = hashOf(sorted[0]), hb = hashOf(sorted[1]);
-  if (!ha || !hb) return null;
-  prefSwap = ssswapPref();
-  roles = prefSwap ? [hb, ha] : [ha, hb];
-  if (wins.length > 2) sslog("more than two MilkyWay windows are open; the topmost two are used");
-  return [map[roles[0]], map[roles[1]]];
-}
-
-// ------------------------------------------------------------------ layout
-
-function computeLayout(override) {
-  const W = ssnum(device.width, 393), H = ssnum(device.height, 852);
-  const gap = ssclamp(ssnum(pref("gap"), 8), 0, 24);
-  const topInset = ssclamp(ssnum(pref("topInset"), 54), 0, 140);
-  const bottomInset = ssclamp(ssnum(pref("bottomInset"), 34), 0, 120);
-  const usable = Math.max(120, H - topInset - bottomInset - gap);
-  const hasOverride = override !== null && override !== undefined;
-  const ratio = hasOverride ? ssclamp(Number(override), SS_MIN_FRACTION, SS_MAX_FRACTION) : sspresetRatio();
-  const collapse = hasOverride ? "None" : sscollapse();
-  const strip = Math.min(SS_STRIP_HEIGHT, Math.max(44, usable - 80));
-
-  let topH, bottomH;
-  if (collapse === "Top window") {
-    topH = strip;
-    bottomH = usable - strip;
-  } else if (collapse === "Bottom window") {
-    bottomH = strip;
-    topH = usable - strip;
-  } else {
-    topH = Math.round(usable * ratio);
-    bottomH = usable - topH;
-  }
-
+function readPrefs() {
   return {
-    W: W, H: H, gap: gap, usable: usable, strip: strip,
-    topInset: topInset, bottomInset: bottomInset,
-    fTop: [0, topInset, W, topH],
-    fBottom: [0, topInset + topH + gap, W, bottomH],
-    dividerY: topInset + topH
+    topApp: prefStr("topApp", SD_DEFAULT_TOP).trim() || SD_DEFAULT_TOP,
+    bottomApp: prefStr("bottomApp", SD_DEFAULT_BOTTOM).trim() || SD_DEFAULT_BOTTOM,
+    preset: prefStr("preset", "50/50"),
+    collapse: prefStr("collapse", "None"),
+    swap: !!pref("swap"),
+    gap: sdclamp(sdnum(pref("gap"), SD_DIVIDER_H), 2, 40),
+    topInset: sdclamp(sdnum(pref("topInset"), 54), 0, 140),
+    bottomInset: sdclamp(sdnum(pref("bottomInset"), 34), 0, 120),
+    divider: pref("divider") !== false,
+    resetLayout: prefStr("resetLayout", "")
   };
 }
-
-function setWindowFrame(w, frame) {
-  try { w.setFrame_(frame); } catch (e) { sslog("setFrame: " + e); return false; }
-  try { w.setNeedsLayout(); } catch (e) {}
-  try { w.layoutIfNeeded(); } catch (e) {}
-  try { w.updateLayers(); } catch (e) {}     // MilkyWay's own rescale of the hosted scene
-  return true;
+function metrics() {
+  const p = prefSnap || readPrefs();
+  const W = sdnum(device.width, 393), H = sdnum(device.height, 852);
+  const gap = p.gap, topInset = p.topInset, bottomInset = p.bottomInset;
+  return { W: W, H: H, gap: gap, topInset: topInset, bottomInset: bottomInset,
+           usable: Math.max(120, H - topInset - bottomInset - gap) };
 }
 
-// ------------------------------------------------------------------ MilkyWay scale mode
+// ------------------------------------------------------------------ the saved session
 
-function writeScaleMode(wins) {
-  if (!ssscalePref()) return;
-  const key = roles.join(",");
-  if (scaleKey === key) return;
-  let dict = null, yes = null;
+function defaults() { try { return cls("NSUserDefaults").standardUserDefaults(); } catch (e) { return null; } }
+function saveSession() {
+  const d = defaults();
+  if (!d) return;
   try {
-    dict = cls("NSMutableDictionary").dictionaryWithContentsOfFile_(SS_SCALE_PLIST);
-    if (!dict) dict = cls("NSMutableDictionary").dictionary();
-    yes = cls("NSNumber").numberWithBool_(true);
-    if (!dict || !yes) return;
-    for (let i = 0; i < wins.length; i++) {
-      let bid = null;
-      try { bid = wins[i].bundleIdentifier(); } catch (e) {}
-      if (bid) dict.setObject_forKey_(yes, bid);
+    d.setObject_forKey_({ top: slots.top.bid || "", bottom: slots.bottom.bid || "",
+      ratio: ratio, collapsed: collapsed || "" }, SD_DEFAULTS_KEY);
+  } catch (e) {}
+}
+function loadSession() {
+  const d = defaults();
+  if (!d) return null;
+  try {
+    const o = d.objectForKey_(SD_DEFAULTS_KEY);
+    if (o && typeof o === "object" && !Array.isArray(o)) return o;
+  } catch (e) {}
+  return null;
+}
+function clearSession() {
+  const d = defaults();
+  if (!d) return;
+  try { d.removeObjectForKey_(SD_DEFAULTS_KEY); } catch (e) {}
+}
+function restoreSession() {
+  const s = loadSession();
+  if (!s) return;
+  if (typeof s.top === "string" && s.top) { slots.top.bid = s.top; slots.top.name = nameFor(s.top); }
+  if (typeof s.bottom === "string" && s.bottom) { slots.bottom.bid = s.bottom; slots.bottom.name = nameFor(s.bottom); }
+  const r = Number(s.ratio);
+  if (isFinite(r)) ratio = sdclamp(r, SD_MIN, SD_MAX);
+  collapsed = (s.collapsed === "top" || s.collapsed === "bottom") ? s.collapsed : "";
+}
+
+// ------------------------------------------------------------------ the private scene bridge
+
+function sceneManager() {
+  try { const c = cls("FBSceneManager"); return c ? c.call("sharedInstance") : null; } catch (e) { return null; }
+}
+function sceneFor(sm, bid, sceneID) {
+  try { const s = sm.sceneWithIdentifier_(sceneID); if (s) return s; } catch (e) {}
+  try {
+    const all = listOf(sm.scenes());
+    for (let i = 0; i < all.length; i++) {
+      let id = "";
+      try { id = String(all[i].identifier()); } catch (e) { continue; }
+      if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return all[i];
     }
-    const ok = dict.writeToFile_atomically_(SS_SCALE_PLIST, true);
-    scaleKey = key;
-    sslog("scale-mode plist " + (ok ? "written" : "not written") + " for " + key);
-  } catch (e) {
-    if (!scaleModeWarned) { scaleModeWarned = true; sslog("scale-mode plist: " + e); }
-  }
+  } catch (e) {}
+  return null;
 }
-
-// ------------------------------------------------------------------ divider
-
-function removeDivider() {
-  if (divider) {
-    try { divider.view.removeFromSuperview(); } catch (e) {}
-    divider = null;
-  }
-  band = null;
-}
-
-// The divider is a plain dark UIView in the gap, made a sibling of the top window inside the
-// full-screen MilkyWay host view. It takes touches (so home screen icons in the gap do not get
-// them); -[UIWindow sendEvent:] reads the drag / taps / swipes. If the host is not full-screen
-// the divider is skipped: the split itself still works, and the settings still control it.
-function updateDivider(topWindow, L) {
-  if (L.gap < 2 || !ssdividerPref()) { removeDivider(); return; }
-  let host = null;
-  try { host = topWindow.superview(); } catch (e) { host = null; }
-  if (!host) { removeDivider(); return; }
-  let hb = null;
-  try { hb = host.bounds(); } catch (e) {}
-  if (!hb || hb.length < 4 || Math.abs(ssnum(hb[2], 0) - L.W) > 2 || Math.abs(ssnum(hb[3], 0) - L.H) > 2) {
-    removeDivider();
-    return;
-  }
-
-  let existing = null;
-  try { existing = host.viewWithTag_(SS_DIVIDER_TAG); } catch (e) {}
-  if (existing && divider && sameObject(existing, divider.view) && sameObject(host, divider.host)) {
-    try { divider.view.setFrame_([0, L.dividerY, L.W, L.gap]); } catch (e) {}
-    try { divider.grabber.setFrame_([(L.W - 36) / 2, Math.max(0, (L.gap - 4) / 2), 36, Math.min(4, L.gap)]); } catch (e) {}
-    try { divider.view.setHidden_(false); } catch (e) {}
-    band = { y: L.dividerY, h: L.gap, w: L.W, usable: L.usable };
-    return;
-  }
-  if (existing) { try { existing.removeFromSuperview(); } catch (e) {} }
-  removeDivider();
-
-  let v = null, g = null;
+// Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
+// (requesterIdentifier com.jinsb.splitscreen.host), its presentation view.
+function makeHost(slot, bid) {
+  if (!bid) return null;
   try {
-    v = cls("UIView").alloc().initWithFrame_([0, L.dividerY, L.W, L.gap]);
-    v.setTag_(SS_DIVIDER_TAG);
-    v.setUserInteractionEnabled_(true);
-    v.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.04, 0.94));
-    g = cls("UIView").alloc().initWithFrame_([(L.W - 36) / 2, Math.max(0, (L.gap - 4) / 2), 36, Math.min(4, L.gap)]);
-    g.setTag_(SS_GRABBER_TAG);
-    g.setUserInteractionEnabled_(false);
-    g.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.62, 0.90));
-    try { g.layer().setCornerRadius_(2); } catch (e) {}
-    v.addSubview_(g);
-    host.addSubview_(v);
-    divider = { view: v, grabber: g, host: host };
-    band = { y: L.dividerY, h: L.gap, w: L.W, usable: L.usable };
-  } catch (e) {
-    if (v) { try { v.removeFromSuperview(); } catch (e2) {} }
-    divider = null;
-    band = null;
-    sslog("divider: " + e);
+    const appCtlClass = cls("SBApplicationController");
+    if (!appCtlClass) { sdlog("SBApplicationController is not here"); return null; }
+    const appCtl = appCtlClass.call("sharedInstance");
+    if (!appCtl) return null;
+    let app = null;
+    try { app = appCtl.applicationWithBundleIdentifier_(bid); } catch (e) {}
+    if (!app) { sdlog(slot + ": no SBApplication for " + bid); return null; }
+    const sm = sceneManager();
+    if (!sm) { sdlog("FBSceneManager is not here"); return null; }
+    const sceneID = "com.jinsb.splitscreen.host." + slot + "." + bid;
+    const scene = sceneFor(sm, bid, sceneID);
+    if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
+    let pm = null;
+    try { pm = scene.uiPresentationManager(); } catch (e) {}
+    if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }
+    const presenter = pm.createPresenterWithIdentifier_(sceneID);
+    if (!presenter) { sdlog(slot + ": no presenter for " + bid); return null; }
+    try { presenter.activate(); } catch (e) {}
+    const view = presenter.presentationView();
+    if (!view) {
+      try { presenter.invalidate(); } catch (e) {}
+      sdlog(slot + ": no presentation view for " + bid);
+      return null;
+    }
+    try { view.setClipsToBounds_(true); } catch (e) {}
+    return { view: view, presenter: presenter, fallback: false };
+  } catch (e) { sdlog(slot + ": host " + bid + ": " + e); return null; }
+}
+function teardownHost(slot) {
+  const h = hosts[slot];
+  hosts[slot] = null;
+  if (!h) return;
+  if (h.presenter) {
+    try { h.presenter.deactivate(); } catch (e) {}
+    try { h.presenter.invalidate(); } catch (e) {}
   }
+  try { h.view.removeFromSuperview(); } catch (e) {}
 }
 
-// ------------------------------------------------------------------ apply
+// ------------------------------------------------------------------ views
+
+function makePane(tag) {
+  const p = cls("UIView").alloc().initWithFrame_([0, 0, 10, 10]);
+  try { p.setTag_(tag); } catch (e) {}
+  try { p.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.12, 0.98)); } catch (e) {}
+  try { p.layer().setCornerRadius_(28); } catch (e) {}
+  try { p.setClipsToBounds_(true); } catch (e) {}
+  try { p.setUserInteractionEnabled_(true); } catch (e) {}
+  return p;
+}
+function makeLabel(frame, text, size, white, alpha, align) {
+  const l = cls("UILabel").alloc().initWithFrame_(frame);
+  try { l.setText_(text); } catch (e) {}
+  try { l.setTextAlignment_(align || 0); } catch (e) {}
+  try { l.setTextColor_(cls("UIColor").call("colorWithWhite:alpha:", white, alpha)); } catch (e) {}
+  try { l.setFont_(cls("UIFont").call("systemFontOfSize:", size)); } catch (e) {}
+  return l;
+}
+function makeFallback(slot, bid) {
+  const v = cls("UIView").alloc().initWithFrame_([0, 0, 10, 10]);
+  try { v.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.10, 0.96)); } catch (e) {}
+  const l = makeLabel([18, 18, 240, 80], nameFor(bid) + "\n" + bid + "\n(no scene yet - open the app once)", 14, 0.62, 0.92, 1);
+  try { l.setNumberOfLines_(0); } catch (e) {}
+  try { v.addSubview_(l); } catch (e) {}
+  return v;
+}
+
+function mountSlot(slot) {
+  teardownHost(slot);
+  const pane = slot === "top" ? topPane : bottomPane;
+  if (!pane) return;
+  const s = slots[slot];
+  if (!s.bid) return;
+  const h = makeHost(slot, s.bid);
+  if (h) {
+    hosts[slot] = h;
+    try { pane.addSubview_(h.view); } catch (e) {}
+    sdlog(slot + ": hosting " + s.bid + " (private scene)");
+    return;
+  }
+  const fb = makeFallback(slot, s.bid);
+  hosts[slot] = { view: fb, presenter: null, fallback: true };
+  try { pane.addSubview_(fb); } catch (e) {}
+  sdlog(slot + ": fallback pane for " + s.bid);
+}
+
+function hideEarlierRuns() {
+  let wins = [];
+  try { wins = views("UIWindow") || []; } catch (e) { return; }
+  let n = 0;
+  for (let i = 0; i < wins.length; i++) {
+    const w = wins[i];
+    if (sameObject(w, rootWin)) continue;
+    let tag = 0;
+    try { tag = Number(w.tag()); } catch (e) {}
+    if (tag === SD_WINDOW_TAG) { try { w.setHidden_(true); } catch (e) {} n++; }
+  }
+  if (n) sdlog("hid " + n + " window(s) of an earlier run");
+}
+
+function build() {
+  destroyWindow();
+  const L = metrics();
+  try {
+    rootWin = cls("UIWindow").alloc().initWithFrame_([0, 0, L.W, L.H]);
+    if (!rootWin) { sdlog("UIWindow could not be made"); return; }
+    try { rootWin.setTag_(SD_WINDOW_TAG); } catch (e) {}
+    try { rootWin.setWindowLevel_(1000); } catch (e) {}
+    try { rootWin.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.03, 0.72)); } catch (e) {}
+    container = cls("UIView").alloc().initWithFrame_([0, 0, L.W, L.H]);
+    try { rootWin.addSubview_(container); } catch (e) {}
+    hideEarlierRuns();
+
+    topPane = makePane(SD_TOP_TAG);
+    bottomPane = makePane(SD_BOTTOM_TAG);
+    try { container.addSubview_(topPane); } catch (e) {}
+    try { container.addSubview_(bottomPane); } catch (e) {}
+
+    if ((prefSnap || readPrefs()).divider) {
+      divider = cls("UIView").alloc().initWithFrame_([0, 0, L.W, L.gap]);
+      try { divider.setTag_(SD_DIVIDER_TAG); } catch (e) {}
+      try { divider.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.04, 0.94)); } catch (e) {}
+      try { divider.setUserInteractionEnabled_(true); } catch (e) {}
+      const g = cls("UIView").alloc().initWithFrame_([(L.W - 44) / 2, Math.max(0, (L.gap - 5) / 2), 44, Math.min(5, L.gap)]);
+      try { g.setTag_(SD_GRABBER_TAG); } catch (e) {}
+      try { g.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.62, 0.90)); } catch (e) {}
+      try { g.setUserInteractionEnabled_(false); } catch (e) {}
+      try { g.layer().setCornerRadius_(2.5); } catch (e) {}
+      try { divider.addSubview_(g); } catch (e) {}
+      try { container.addSubview_(divider); } catch (e) {}
+    }
+
+    restoreBtn = cls("UIView").alloc().initWithFrame_([0, 0, 210, 40]);
+    try { restoreBtn.setTag_(SD_RESTORE_TAG); } catch (e) {}
+    try { restoreBtn.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.95, 1)); } catch (e) {}
+    try { restoreBtn.layer().setCornerRadius_(20); } catch (e) {}
+    try { restoreBtn.setUserInteractionEnabled_(true); } catch (e) {}
+    restoreLabel = makeLabel([0, 0, 210, 40], "Restore second window", 15, 0.08, 1, 1);
+    try { restoreBtn.addSubview_(restoreLabel); } catch (e) {}
+    try { container.addSubview_(restoreBtn); } catch (e) {}
+
+    try { rootWin.setHidden_(false); } catch (e) {}
+    mountSlot("top");
+    mountSlot("bottom");
+    applyLayout();
+    sdlog("split built: top=" + (slots.top.bid || "-") + " bottom=" + (slots.bottom.bid || "-"));
+  } catch (e) { sdlog("build: " + e); }
+}
+
+function destroyWindow() {
+  closePicker();
+  closeMenu();
+  teardownHost("top");
+  teardownHost("bottom");
+  if (rootWin) {
+    try { rootWin.setHidden_(true); } catch (e) {}
+    try { rootWin.removeFromSuperview(); } catch (e) {}
+  }
+  rootWin = null; container = null; topPane = null; bottomPane = null; divider = null;
+  restoreBtn = null; restoreLabel = null;
+}
 
 function applyLayout() {
-  if (roles.length !== 2) return false;
-  const top = windowsByHash[roles[0]], bottom = windowsByHash[roles[1]];
-  if (!top || !bottom) { roles = []; removeDivider(); return false; }
+  if (!container || !topPane || !bottomPane) return;
+  const L = metrics();
+  const inset = 6, w = Math.max(0, L.W - inset * 2);
+  const topCollapsed = collapsed === "top", bottomCollapsed = collapsed === "bottom";
+  const anyCollapsed = topCollapsed || bottomCollapsed;
+  const th = Math.round(L.usable * ratio);
 
-  const L = computeLayout(customRatio);
-  const okTop = setWindowFrame(top, L.fTop);
-  const okBottom = setWindowFrame(bottom, L.fBottom);
-  updateDivider(top, L);
+  let tf, bf, df;
+  if (topCollapsed) {
+    tf = [inset, L.topInset, w, 0];
+    bf = [inset, L.topInset, w, L.usable + L.gap];
+    df = [0, 0, 0, 0];
+  } else if (bottomCollapsed) {
+    tf = [inset, L.topInset, w, L.usable + L.gap];
+    bf = [inset, L.topInset + L.usable + L.gap, w, 0];
+    df = [0, 0, 0, 0];
+  } else {
+    tf = [inset, L.topInset, w, th];
+    bf = [inset, L.topInset + th + L.gap, w, L.usable - th];
+    df = [0, L.topInset + th, L.W, L.gap];
+  }
+  box = { W: L.W, H: L.H, usable: L.usable, gap: L.gap, divY: df[1] };
+  restoreRect = [(L.W - 210) / 2, L.H - L.bottomInset - 54, 210, 40];
 
-  const ratio = customRatio !== null ? customRatio : sspresetRatio();
-  const key = [roles.join(","), L.fTop.join(","), L.fBottom.join(","), String(customRatio)].join("|");
+  try { topPane.setFrame_(tf); topPane.setHidden_(topCollapsed); } catch (e) {}
+  try { bottomPane.setFrame_(bf); bottomPane.setHidden_(bottomCollapsed); } catch (e) {}
+  if (divider) {
+    try { divider.setFrame_(df); divider.setHidden_(anyCollapsed); } catch (e) {}
+  }
+  if (restoreBtn) {
+    try { restoreBtn.setFrame_(restoreRect); restoreBtn.setHidden_(!anyCollapsed); } catch (e) {}
+  }
+  const fTop = [0, 0, tf[2], tf[3]], fBot = [0, 0, bf[2], bf[3]];
+  for (const slot of ["top", "bottom"]) {
+    const h = hosts[slot];
+    if (!h) continue;
+    try { h.view.setFrame_(slot === "top" ? fTop : fBot); } catch (e) {}
+  }
+  const key = [slots.top.bid, slots.bottom.bid, ratio.toFixed(3), collapsed || "-",
+               String(L.gap), String(L.topInset), String(L.bottomInset)].join("|");
   if (key !== lastLogKey) {
     lastLogKey = key;
-    sslog("layout top=" + JSON.stringify(L.fTop) + " bottom=" + JSON.stringify(L.fBottom) +
-      " (" + (customRatio !== null ? "drag " + Math.round(ratio * 100) + "%" : "preset " + String(pref("preset") || "50/50")) +
-      ", collapse " + (sscollapse()) + ", gap " + L.gap + ")");
+    sdlog("layout top=" + (slots.top.bid || "-") + " bottom=" + (slots.bottom.bid || "-") +
+          " ratio=" + ratio.toFixed(2) + (collapsed ? " collapsed=" + collapsed : ""));
   }
-  return !!(okTop && okBottom);
+  saveSession();
 }
 
-function snap(reason) {
-  if (!enabled) return;
-  const wins = openWindows();
-  const pair = ensureRoles(wins);
-  if (!pair) {
-    removeDivider();
-    if (wins.length < 2 && lastLogKey !== "few") {
-      lastLogKey = "few";
-      sslog("waiting for two open MilkyWay windows (found " + wins.length + ")");
+function dividerShown() { return !!divider && !collapsed; }
+function inRect(x, y, r) { return !!r && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]; }
+
+// ------------------------------------------------------------------ slot actions
+
+function setSlotBid(slot, bid) {
+  slots[slot].bid = bid;
+  slots[slot].name = nameFor(bid);
+  mountSlot(slot);
+  applyLayout();
+  sdlog(slot + ": " + bid);
+}
+function swapSlots() {
+  const t = slots.top.bid, tn = slots.top.name;
+  slots.top.bid = slots.bottom.bid; slots.top.name = slots.bottom.name;
+  slots.bottom.bid = t; slots.bottom.name = tn;
+  mountSlot("top");
+  mountSlot("bottom");
+  applyLayout();
+  sdlog("swapped: top=" + slots.top.bid + " bottom=" + slots.bottom.bid);
+}
+
+// ------------------------------------------------------------------ the menu (hold on the divider)
+
+function closeMenu() {
+  if (menuPanel) { try { menuPanel.removeFromSuperview(); } catch (e) {} }
+  menuPanel = null;
+  menuItems = [];
+}
+function menuItemAt(x, y) {
+  for (let i = 0; i < menuItems.length; i++) if (inRect(x, y, menuItems[i].frame)) return menuItems[i];
+  return null;
+}
+function openMenu() {
+  closeMenu();
+  if (!container) return;
+  const L = metrics();
+  const rowH = 44, pad = 6, w = 240;
+  const h = SD_MENU.length * rowH + pad * 2;
+  const y = sdclamp(box.divY + box.gap / 2 - h / 2, 40, Math.max(40, L.H - h - 40));
+  const x = Math.round((L.W - w) / 2);
+  try {
+    menuPanel = cls("UIView").alloc().initWithFrame_([x, y, w, h]);
+    menuPanel.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.10, 0.97));
+    menuPanel.layer().setCornerRadius_(16);
+    menuPanel.setClipsToBounds_(true);
+    menuPanel.setUserInteractionEnabled_(true);
+    container.addSubview_(menuPanel);
+    for (let i = 0; i < SD_MENU.length; i++) {
+      const ry = pad + i * rowH;
+      const lab = makeLabel([16, ry, w - 32, rowH], SD_MENU[i][1], 16, 0.93, 1, 0);
+      menuPanel.addSubview_(lab);
+      menuItems.push({ id: SD_MENU[i][0], frame: [x, y + ry, w, rowH] });
     }
-    return;
-  }
-  if (ssscalePref()) writeScaleMode(pair);
-  applyLayout();
+    sdlog("menu open");
+  } catch (e) { sdlog("menu: " + e); }
+}
+function doMenuAction(id) {
+  if (id === "swap") { swapSlots(); return; }
+  if (id === "rtop") { openPicker("top"); return; }
+  if (id === "rbot") { openPicker("bottom"); return; }
+  if (id === "half") { ratio = 0.5; applyLayout(); sdlog("reset 50 / 50"); return; }
+  if (id === "ctop") { collapsed = "top"; applyLayout(); sdlog("collapsed top"); return; }
+  if (id === "cbot") { collapsed = "bottom"; applyLayout(); sdlog("collapsed bottom"); return; }
 }
 
-// Reverses the roles (top <-> bottom) and re-applies; used by double tap / swipe, "swap", and
-// by nothing else. customRatio stays: it is the height of the top pane of the same pair.
-function swapRoles() {
-  if (roles.length !== 2) return;
-  roles.reverse();
-  applyLayout();
-  sslog("swapped: top=" + roles[0] + " bottom=" + roles[1]);
+// ------------------------------------------------------------------ the app picker
+
+function installedApps() {
+  const out = [];
+  try {
+    const W = cls("LSApplicationWorkspace");
+    if (W) {
+      const ws = W.call("defaultWorkspace");
+      if (ws) {
+        const list = listOf(ws.allInstalledApplications());
+        for (let i = 0; i < list.length && out.length < SD_PICKER_MAX; i++) {
+          let bid = "";
+          try { bid = String(list[i].applicationIdentifier() || ""); } catch (e) { continue; }
+          if (!bid) continue;
+          let name = "";
+          try { name = String(list[i].localizedName() || ""); } catch (e) {}
+          out.push({ bid: bid, name: name || bid });
+        }
+      }
+    }
+  } catch (e) { sdlog("picker: installed apps: " + e); }
+  if (!out.length) for (let i = 0; i < SD_DEFAULT_APPS.length; i++) out.push({ bid: SD_DEFAULT_APPS[i][0], name: SD_DEFAULT_APPS[i][1] });
+  out.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+  return out;
+}
+function closePicker() {
+  if (!picker) return;
+  try { if (picker.panel) picker.panel.removeFromSuperview(); } catch (e) {}
+  try { if (picker.dim) picker.dim.removeFromSuperview(); } catch (e) {}
+  picker = null;
+}
+function applyPickerScroll() {
+  if (!picker) return;
+  try { picker.list.setFrame_([0, -picker.scroll, picker.panelW, picker.rowsH]); } catch (e) {}
+}
+function openPicker(slot) {
+  closePicker();
+  closeMenu();
+  if (!container) return;
+  const L = metrics();
+  const items = installedApps();
+  const panelW = Math.min(L.W - 24, 420);
+  const panelX = Math.round((L.W - panelW) / 2);
+  const panelY = 64;
+  const panelH = Math.max(280, L.H - panelY - L.bottomInset - 24 - 40);
+  const other = slot === "top" ? slots.bottom.bid : slots.top.bid;
+  const rowsH = items.length * SD_ROW_H;
+  const clipTop = 44, clipH = panelH - clipTop - 8;
+  try {
+    const dim = cls("UIView").alloc().initWithFrame_([0, 0, L.W, L.H]);
+    dim.setTag_(SD_PICKER_TAG);
+    dim.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.0, 0.55));
+    dim.setUserInteractionEnabled_(true);
+    container.addSubview_(dim);
+
+    const panel = cls("UIView").alloc().initWithFrame_([panelX, panelY, panelW, panelH]);
+    panel.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.10, 0.98));
+    panel.layer().setCornerRadius_(20);
+    panel.setClipsToBounds_(true);
+    panel.setUserInteractionEnabled_(true);
+    const title = makeLabel([16, 8, panelW - 96, 34], slot === "top" ? "Top window" : "Bottom window", 17, 0.95, 1, 0);
+    panel.addSubview_(title);
+    const closeLab = makeLabel([panelW - 84, 8, 68, 34], "Close", 16, 0.60, 1, 2);
+    panel.addSubview_(closeLab);
+
+    const clip = cls("UIView").alloc().initWithFrame_([0, clipTop, panelW, clipH]);
+    clip.setClipsToBounds_(true);
+    clip.setUserInteractionEnabled_(false);
+    panel.addSubview_(clip);
+    const list = cls("UIView").alloc().initWithFrame_([0, 0, panelW, rowsH]);
+    clip.addSubview_(list);
+    for (let i = 0; i < items.length; i++) {
+      let t = items[i].name;
+      if (items[i].bid === other) t += " (other window)";
+      const lab = makeLabel([16, i * SD_ROW_H, panelW - 32, SD_ROW_H], t, 16,
+        items[i].bid === slots[slot].bid ? 0.55 : 0.92, 1, 0);
+      list.addSubview_(lab);
+    }
+    container.addSubview_(panel);
+    picker = { slot: slot, items: items, scroll: 0, maxScroll: Math.max(0, rowsH - clipH),
+      panel: panel, dim: dim, list: list, panelX: panelX, panelY: panelY, panelW: panelW, panelH: panelH,
+      clipTop: panelY + clipTop, clipH: clipH, rowsH: rowsH,
+      closeRect: [panelX + panelW - 84, panelY + 8, 68, 34] };
+    applyPickerScroll();
+    sdlog("picker: " + slot + ", " + items.length + " app(s)");
+  } catch (e) { sdlog("picker: " + e); closePicker(); }
+}
+function onPickerEnd(t, x, y, tap) {
+  if (!picker || !tap) return;
+  if (inRect(x, y, picker.closeRect)) { closePicker(); return; }
+  const insidePanel = x >= picker.panelX && x <= picker.panelX + picker.panelW &&
+                      y >= picker.panelY && y <= picker.panelY + picker.panelH;
+  if (!insidePanel) { closePicker(); return; }
+  if (y < picker.clipTop || y > picker.clipTop + picker.clipH) return;
+  const idx = Math.floor((y - picker.clipTop + picker.scroll) / SD_ROW_H);
+  if (idx < 0 || idx >= picker.items.length) return;
+  const chosen = picker.items[idx];
+  const slot = picker.slot;
+  closePicker();
+  if (chosen.bid) setSlotBid(slot, chosen.bid);
 }
 
-// ------------------------------------------------------------------ divider touches
-
-function queueDragApply() {
-  if (dragQueued) return;
-  dragQueued = true;
-  after(0.035, function () {
-    dragQueued = false;
-    if (!touch || !touch.dragging) return;
-    customRatio = pendingRatio;
-    if (!applyLayout()) snap("drag");
-  });
-}
+// ------------------------------------------------------------------ touches
 
 function touchIdOf(t) {
   try {
@@ -351,199 +583,208 @@ function touchIdOf(t) {
     return String(Number(h));
   } catch (e) { return ""; }
 }
+function queueDrag() {
+  if (dragQueued) return;
+  dragQueued = true;
+  after(0.035, function () {
+    dragQueued = false;
+    if (!touch || touch.kind !== "divider" || !touch.drag) return;
+    if (pendingRatio === null) return;
+    ratio = pendingRatio;
+    applyLayout();
+  });
+}
+function longPressWatch() {
+  const t = touch;
+  after(0.5, function () {
+    if (!enabled || touch !== t || t.kind !== "divider" || t.drag || t.longFired) return;
+    if (menuPanel || picker) return;
+    t.longFired = true;
+    openMenu();
+  });
+}
+function onTouchBegan(tid, x, y) {
+  if (touch) return;
+  if (picker) {
+    touch = { kind: "picker", id: tid, x: x, y: y, y0: y, scroll0: picker.scroll, moved: false };
+    return;
+  }
+  if (menuPanel) {
+    const it = menuItemAt(x, y);
+    if (it) { touch = { kind: "menu", id: tid, x: x, y: y, item: it.id }; return; }
+    closeMenu();
+    touch = { kind: "none", id: tid, x: x, y: y };
+    return;
+  }
+  if (collapsed && inRect(x, y, restoreRect)) {
+    touch = { kind: "restore", id: tid, x: x, y: y };
+    return;
+  }
+  if (dividerShown() && x >= 0 && x <= box.W && y >= box.divY - 10 && y <= box.divY + box.gap + 10) {
+    touch = { kind: "divider", id: tid, x: x, y: y, startRatio: ratio, drag: false, longFired: false };
+    longPressWatch();
+    return;
+  }
+  touch = { kind: "none", id: tid, x: x, y: y };
+}
+function onTouchMoved(x, y) {
+  if (!touch) return;
+  if (touch.kind === "picker" && picker) {
+    const dy = y - touch.y0;
+    if (Math.abs(dy) > 6) touch.moved = true;
+    picker.scroll = sdclamp(touch.scroll0 - dy, 0, picker.maxScroll);
+    applyPickerScroll();
+    return;
+  }
+  if (touch.kind === "divider" && !menuPanel) {
+    const dx = x - touch.x, dy = y - touch.y;
+    if (!touch.drag && Math.abs(dy) >= 4 && Math.abs(dy) >= Math.abs(dx) * 0.8) touch.drag = true;
+    if (touch.drag) {
+      pendingRatio = sdclamp(touch.startRatio + dy / Math.max(1, box.usable), SD_MIN, SD_MAX);
+      queueDrag();
+    }
+  }
+}
+function onTouchEnded(x, y) {
+  const t = touch;
+  touch = null;
+  if (!t) return;
+  const dx = x - t.x, dy = y - t.y;
+  const tap = Math.abs(dx) < 16 && Math.abs(dy) < 16;
 
-// Called from the UIWindow -sendEvent: hook after the event went on. Only touches that begin
-// inside the divider band (a few points above and below the gap) are followed; everything else
-// is left to SpringBoard and the apps. While a divider touch is followed, its moves only record
-// a number and queue one 35 ms step, so SpringBoard's main thread is not held.
-function handleDividerTouch(event) {
-  if (!enabled || !band || !divider) return;
+  if (t.kind === "picker") { onPickerEnd(t, x, y, tap && !t.moved); return; }
+  if (t.kind === "menu") {
+    if (!tap) return;
+    const it = menuItemAt(x, y);
+    if (it && it.id === t.item) { closeMenu(); doMenuAction(it.id); }
+    return;
+  }
+  if (t.kind === "restore") {
+    if (tap) { collapsed = ""; applyLayout(); sdlog("restored both windows"); }
+    return;
+  }
+  if (t.kind === "divider") {
+    if (menuPanel) return;
+    if (t.drag) {
+      pendingRatio = null;
+      ratio = snapRatio(sdclamp(t.startRatio + dy / Math.max(1, box.usable), SD_MIN, SD_MAX));
+      applyLayout();
+      return;
+    }
+    if (t.longFired || !tap) return;
+    const now = Date.now();
+    if (lastTapAt && now - lastTapAt < 430) {
+      lastTapAt = 0;
+      ratio = 0.5;
+      applyLayout();
+      sdlog("double tap: 50 / 50");
+    } else {
+      lastTapAt = now;
+    }
+  }
+}
+// The hook: every window's touches pass here after the window handled them; only ours are read.
+function handleEvent(self, event) {
+  if (!enabled || !rootWin) return;
+  if (self && self.isEqual_ && !sameObject(self, rootWin)) return;
   let set = null;
   try { set = event.allTouches(); } catch (e) { return; }
-  if (!set) return;
-  let list = null;
-  try { list = set.allObjects ? set.allObjects() : set; } catch (e) { return; }
-  if (!list || list.length === undefined) return;
-
+  const list = listOf(set);
   for (let i = 0; i < list.length; i++) {
     const t = list[i];
     let phase = -1;
     try { phase = Number(t.phase()); } catch (e) { continue; }
-    if (phase !== 0 && phase !== 1 && phase !== 2 && phase !== 3 && phase !== 4) continue;
     let p = null;
     try { p = t.locationInWindow(); } catch (e) { continue; }
     if (!p || p.length < 2) continue;
-    const x = ssnum(p[0], 0), y = ssnum(p[1], 0);
+    const x = sdnum(p[0], 0), y = sdnum(p[1], 0);
     const tid = touchIdOf(t);
-
-    if (phase === 0) {                                  // UITouchPhaseBegan
-      if (touch) continue;                              // one divider touch at a time
-      if (x < 0 || x > band.w) continue;
-      if (y < band.y - 8 || y > band.y + band.h + 8) continue;
-      const startRatio = customRatio !== null ? customRatio : sspresetRatio();
-      touch = {
-        id: tid, x: x, y: y, dragging: false,
-        oldCustom: customRatio,
-        startRatio: startRatio,
-        canResize: sscollapse() === "None"
-      };
-      continue;
-    }
-
+    if (phase === 0) { onTouchBegan(tid, x, y); continue; }
     if (!touch) continue;
-    if (tid && touch.id && tid !== touch.id) continue;  // another finger
-
-    if (phase === 4) {                                  // cancelled: undo any drag move
-      customRatio = touch.oldCustom;
-      touch = null;
-      applyLayout();
-      continue;
-    }
-
-    if (phase === 1 || phase === 2) {                   // moved / stationary
-      if (!touch.canResize) continue;
-      const dx = x - touch.x, dy = y - touch.y;
-      if (Math.abs(dy) >= 4 && Math.abs(dy) >= Math.abs(dx) * 0.8) {
-        touch.dragging = true;
-        pendingRatio = ssclamp(touch.startRatio + dy / Math.max(1, band.usable), SS_MIN_FRACTION, SS_MAX_FRACTION);
-        queueDragApply();
-      }
-      continue;
-    }
-
-    if (phase === 3) {                                  // ended
-      const dx = x - touch.x, dy = y - touch.y;
-      const t0 = touch;
-      touch = null;
-
-      if (Math.abs(dx) > 44 && Math.abs(dy) < 28) {     // horizontal swipe: swap
-        pendingRatio = null;
-        customRatio = t0.oldCustom;
-        swapRoles();
-        continue;
-      }
-      if (t0.dragging) {                                // drag: keep the ratio it ended at
-        customRatio = ssclamp(t0.startRatio + dy / Math.max(1, band.usable), SS_MIN_FRACTION, SS_MAX_FRACTION);
-        pendingRatio = null;
-        applyLayout();
-        continue;
-      }
-      if (Math.abs(dx) < 16 && Math.abs(dy) < 16) {     // tap / double tap
-        const now = Date.now();
-        if (lastTapAt && now - lastTapAt < 430 && Math.abs(y - lastTapY) < 90) {
-          lastTapAt = 0;
-          swapRoles();
-        } else {
-          lastTapAt = now;
-          lastTapY = y;
-        }
-      }
-    }
+    if (tid && touch.id && tid !== touch.id) continue;
+    if (phase === 1 || phase === 2) { onTouchMoved(x, y); continue; }
+    if (phase === 4) { touch = null; continue; }
+    if (phase === 3) onTouchEnded(x, y);
   }
 }
-
-// ------------------------------------------------------------------ hooks and automatic snap
-
-// Checks whether the automatic mode has work: with a valid chosen pair that is still open the
-// answer is no and no views() walk is made. When a window went away or a new one arrived, the
-// pair is re-chosen and snapped.
-function autoCheck() {
-  if (!enabled || !ssautoPref()) return;
-  if (rolesStillOpen()) return;
-  if (roles.length) {
-    roles = [];
-    customRatio = null;
-    removeDivider();
-  }
-  snap("auto");
-}
-
 function installHooks() {
   if (hooksInstalled) return;
   hooksInstalled = true;
   try {
-    if (cls("MWWindowView")) {
-      const ok = hook("MWWindowView", "didMoveToWindow", function (self, orig) {
-        orig();
-        if (!enabled || !ssautoPref()) return;
-        after(0.35, function () {
-          if (enabled && ssautoPref()) {
-            try { autoCheck(); } catch (e) { sslog("auto: " + e); }
-          }
-        });
-      });
-      windowsHookOK = !!ok;
-      if (!windowsHookOK) sslog("MWWindowView didMoveToWindow hook was not installed; auto snapping uses the 2 s scan");
-    } else {
-      sslog("MWWindowView is not here at start; auto snapping uses the 2 s scan");
-    }
-  } catch (e) { sslog("MWWindowView hook: " + e); }
-
-  // UIWindow -sendEvent: is cheap when SplitScreen is off or has no divider: the hook returns
-  // after one check. The touch still goes on to the divider view (orig first).
-  try {
     hook("UIWindow", "sendEvent:", function (self, orig, event) {
       orig(event);
-      if (!enabled || !band || !divider) return;
-      try { handleDividerTouch(event); } catch (e) {}
+      if (!enabled || !rootWin) return;
+      try { handleEvent(self, event); } catch (e) {}
     });
-  } catch (e) { sslog("sendEvent hook: " + e); }
+  } catch (e) { sdlog("sendEvent hook: " + e); }
 }
 
-// ------------------------------------------------------------------ settings and switch
+// ------------------------------------------------------------------ settings, switch
 
 function onPrefsChanged() {
-  if (!enabled) return;
-  const sw = ssswapPref();
-  if (roles.length === 2 && sw !== prefSwap) {
-    roles.reverse();
-    prefSwap = sw;
-  }
-  customRatio = null;             // a settings change returns to the preset / collapse
-  scaleKey = "";
-  pendingRatio = null;
-  touch = null;
-  after(0.05, function () {
-    if (enabled) {
-      try { snap("prefs"); } catch (e) { sslog("prefs: " + e); }
+  if (!enabled) { prefSnap = readPrefs(); return; }
+  const now = readPrefs();
+  const old = prefSnap || now;
+  prefSnap = now;
+  let needRebuild = now.divider !== old.divider;
+  if (now.resetLayout !== old.resetLayout) {
+    clearSession();
+    ratio = presetRatio(now.preset);
+    collapsed = collapseKey(now.collapse);
+    slots.top.bid = now.topApp; slots.top.name = nameFor(now.topApp);
+    slots.bottom.bid = now.bottomApp; slots.bottom.name = nameFor(now.bottomApp);
+    needRebuild = true;
+  } else {
+    if (now.topApp !== old.topApp) { slots.top.bid = now.topApp; slots.top.name = nameFor(now.topApp); }
+    if (now.bottomApp !== old.bottomApp) { slots.bottom.bid = now.bottomApp; slots.bottom.name = nameFor(now.bottomApp); }
+    if (now.preset !== old.preset) ratio = presetRatio(now.preset);
+    if (now.collapse !== old.collapse) collapsed = collapseKey(now.collapse);
+    if (now.swap !== old.swap) {
+      const tb = slots.top.bid, tn = slots.top.name;
+      slots.top.bid = slots.bottom.bid; slots.top.name = slots.bottom.name;
+      slots.bottom.bid = tb; slots.bottom.name = tn;
     }
+  }
+  after(0.05, function () {
+    if (!enabled) return;
+    try {
+      if (needRebuild) build();
+      else {
+        mountSlot("top");
+        mountSlot("bottom");
+        applyLayout();
+      }
+    } catch (e) { sdlog("prefs: " + e); }
   });
 }
 
 onSwitch(function (on) {
   enabled = !!on;
   if (!enabled) {
-    removeDivider();
+    destroyWindow();
     touch = null;
     pendingRatio = null;
-    scaleKey = "";
-    sslog("off");
+    sdlog("off");
     return;
   }
   installHooks();
-  const sw = ssswapPref();
-  if (roles.length === 2 && sw !== prefSwap) roles.reverse();
-  prefSwap = sw;
+  prefSnap = readPrefs();
+  ratio = presetRatio(prefSnap.preset);
+  collapsed = collapseKey(prefSnap.collapse);
+  slots.top.bid = prefSnap.topApp; slots.top.name = nameFor(prefSnap.topApp);
+  slots.bottom.bid = prefSnap.bottomApp; slots.bottom.name = nameFor(prefSnap.bottomApp);
+  restoreSession();
   after(0.55, function () {
-    if (enabled) {
-      try { snap("on"); } catch (e) { sslog("on: " + e); }
-    }
+    if (!enabled) return;
+    try { build(); } catch (e) { sdlog("on: " + e); }
   });
-  sslog("on (" + (typeof device !== "undefined" ? device.model + " iOS " + device.system + " " + device.width + "x" + device.height : "?") + ")");
+  sdlog("on (" + (typeof device !== "undefined" ? device.model + " iOS " + device.system + " " + device.width + "x" + device.height : "?") + ")");
 });
 
 onPrefs(function () {
-  try { onPrefsChanged(); } catch (e) { sslog("prefs: " + e); }
+  try { onPrefsChanged(); } catch (e) { sdlog("prefs: " + e); }
 });
 
-// The timer exists for the whole run and costs one pref check when auto is off. With the
-// MWWindowView hook installed it only re-checks an existing pair (and picks a new one when a
-// window closed); when the hook is unavailable it scans for windows every 2 s.
-every(2, function () {
-  try {
-    if (!enabled || !ssautoPref()) return;
-    if (!windowsHookOK || roles.length > 0) autoCheck();
-  } catch (e) { sslog("auto: " + e); }
-});
-
-sslog("SplitScreen loaded (" + (typeof device !== "undefined" ? device.model + " iOS " + device.system : "?") + ")");
+sdlog("SplitScreen Duo loaded: FBSceneManager=" + !!cls("FBSceneManager") +
+  " SBApplicationController=" + !!cls("SBApplicationController") +
+  " LSApplicationWorkspace=" + !!cls("LSApplicationWorkspace"));

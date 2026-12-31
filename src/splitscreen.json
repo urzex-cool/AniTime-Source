@@ -1,20 +1,21 @@
 {
   "id": "com.urzex.splitscreen",
-  "name": "SplitScreen",
-  "version": "1.0.0",
+  "name": "SplitScreen Duo",
+  "version": "2.0.0",
   "author": "JinsbSplitScreen · port for jinsb",
   "section": "Multitasking",
-  "description": "Vertical split for jinsb (iOS 27.0 - 27.2.x) on top of its built-in MilkyWay: two apps opened as MilkyWay floating windows are snapped into top and bottom panes with a dark grabber divider. Presets 50/50, 30/70 and 20/80; a draggable divider (drag to resize, double tap or horizontal swipe to swap), a dark divider, safe-area insets, compact strip collapse, swap, and an automatic snap when two windows are open. It works with the apps MilkyWay can open; it does not launch apps by itself.",
+  "description": "Vertical split screen of two independent panes for jinsb (iOS 27.0 - 27.2.x), the port of JinsbSplitScreen: two apps hosted by bundle id, each in its own rounded pane over SpringBoard (SBApplicationController + FBSceneManager + UIScenePresentationManager through the script bridge, MilkyWay not needed). Dark grabber divider: drag to resize (22%..78%, snaps to 30/50/70), double tap for 50/50, hold for the menu (Swap, Replace top/bottom, Reset 50 / 50, Collapse top/bottom). Installed-app picker, a pill that gives a collapsed window back, and the session saved in SpringBoard's user defaults.",
   "prefs": [
-    { "key": "preset", "title": "Split preset (share of the top window)", "kind": "choice", "options": ["50/50", "30/70", "20/80"], "default": "50/50" },
-    { "key": "gap", "title": "Divider thickness (pt)", "kind": "slider", "default": 8, "min": 0, "max": 24, "step": 2 },
+    { "key": "topApp", "title": "Top window: bundle id of the app", "kind": "text", "default": "com.apple.mobilesafari" },
+    { "key": "bottomApp", "title": "Bottom window: bundle id of the app", "kind": "text", "default": "com.apple.mobilenotes" },
+    { "key": "preset", "title": "Split preset (share of the top window)", "kind": "choice", "options": ["50/50", "30/70", "70/30"], "default": "50/50" },
+    { "key": "gap", "title": "Divider thickness (pt)", "kind": "slider", "default": 20, "min": 2, "max": 40, "step": 2 },
     { "key": "topInset", "title": "Top inset, Dynamic Island / status bar (pt)", "kind": "slider", "default": 54, "min": 24, "max": 80, "step": 2 },
     { "key": "bottomInset", "title": "Bottom inset, Home Indicator (pt)", "kind": "slider", "default": 34, "min": 0, "max": 60, "step": 2 },
-    { "key": "collapse", "title": "Compact strip", "kind": "choice", "options": ["None", "Top window", "Bottom window"], "default": "None" },
+    { "key": "collapse", "title": "Collapsed window", "kind": "choice", "options": ["None", "Top window", "Bottom window"], "default": "None" },
     { "key": "swap", "title": "Swap the two windows (top and bottom)", "kind": "switch", "default": false },
-    { "key": "auto", "title": "Snap when two MilkyWay windows are open", "kind": "switch", "default": true },
-    { "key": "divider", "title": "Dark grabber divider (drag, double tap, swipe)", "kind": "switch", "default": true },
-    { "key": "scaleMode", "title": "Ask MilkyWay to relayout apps at the window size", "kind": "switch", "default": true },
-    { "key": "", "title": "Needs jinsb's built-in MilkyWay: turn it on, open two apps as floating windows (long press them in the app switcher), then switch SplitScreen on. SplitScreen only snaps open MWWindowView windows; like SplitSnap, it uses MilkyWay's window frames and never launches an app. On the divider: drag up or down to resize, double tap or swipe left/right to swap. The compact strip squeezes the chosen window into a 56 pt strip. Settings changes re-snap at once; the log tab shows SplitScreen lines.", "kind": "note" }
+    { "key": "divider", "title": "Dark grabber divider (drag, double tap, hold for the menu)", "kind": "switch", "default": true },
+    { "key": "resetLayout", "title": "Clear the saved split (change this text to reset)", "kind": "text", "default": "" },
+    { "key": "", "kind": "note", "title": "SplitScreen Duo hosts two apps by their bundle ids in two panes of its own window over SpringBoard (the home screen shows under it); MilkyWay is not used. An app's scene exists once the app has been opened at least once - before that its pane shows a fallback with its name. On the divider: drag up or down to resize, double tap for 50/50, hold for the menu (swap, replace a window with an installed app, collapse a window, reset). Settings changes re-snap at once; the session is kept between resprings; the log tab shows SplitScreen lines." }
   ]
 }

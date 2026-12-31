@@ -146,51 +146,52 @@ check: the manifest, `node --check`, and a dry run against a stand-in SpringBoar
 touch stream and user defaults — the button's place and title, the badge, the swipe down, Close with the locked
 and playing apps, and the tweak's switch off and on.
 
-## SplitScreen (a vertical split on top of MilkyWay)
+## SplitScreen Duo (a vertical split of two independent windows)
 
-The same source also carries **SplitScreen** (`com.urzex.splitscreen`) as a script tweak —
-`src/splitscreen.js` + `src/splitscreen.json`. It snaps two apps opened as jinsb's built-in
-**MilkyWay** floating windows into a vertical top/bottom split. It does not launch apps itself:
-turn MilkyWay on, open two apps as floating windows (long press them in the app switcher), then
-switch SplitScreen on in **Tweaks**.
+The same source also carries **SplitScreen Duo** (`com.urzex.splitscreen`) as a script tweak —
+`src/splitscreen.js` + `src/splitscreen.json`. It is the jinsb script port of the **JinsbSplitScreen**
+package (`JinsbSplitScreen.zip` in this repository, and the `Jinsb Split Screen` project): a vertical
+split of two independent panes, each hosting an app by its bundle id, **without MilkyWay**. Switch it on
+in **Tweaks**.
 
-* **The split.** The two topmost open `MWWindowView` windows become the top and bottom panes. The
-  presets are `50/50`, `30/70` and `20/80` (the top window's share), with the status bar /
-  Dynamic Island inset (`topInset`), the Home Indicator inset (`bottomInset`) and a gap (`gap`).
-  Frames are set with `setFrame:` and the window is asked to lay out and update its layers, the
-  same calls the MilkyWay resize makes. `scaleMode` writes the same MilkyWay preference plist
-  SplitSnap uses (`com.milkyway.reborn.scalemode.plist`) so the hosted app is laid out at the new
-  size instead of being stretched.
-* **The divider.** A plain dark `UIView` with a small grabber is added over the full-screen
-  MilkyWay host view in the gap, tagged so a later run removes the one an earlier run left. It
-  takes the touches (home screen icons in the gap do not get them). Because no block or target
-  can cross the script bridge, the touches are read in `-[UIWindow sendEvent:]`:
-  * drag up/down — resize the split between 15 % and 85 %; moves only record a number and queue
-    one 35 ms step, so SpringBoard's main thread is not held; the dragged ratio stays until a
-    setting changes or the pair of windows changes;
-  * double tap — swap the two windows;
-  * swipe left/right — swap the two windows.
-* **Collapse, swap, auto.** `collapse` squeezes the chosen window into a 56 pt compact strip and
-  gives the other the rest. `swap` reverses the pair. With `auto` on, the
-  `MWWindowView -didMoveToWindow` hook queues a check (and a 2 s timer re-checks an existing
-  pair), so two windows opened later are snapped too; once the pair is valid and still open the
-  timer makes no `views()` walk. Turning a window away removes the divider; opening a second one
-  snaps the new pair. Changes of the preset, gap, insets, collapse, swap or divider settings
-  re-snap at once.
-* **What a script cannot do.** It cannot launch apps (MilkyWay's windows are the apps), it has no
-  snapshot PiP and no per-app state of its own; the apps keep their own state inside MilkyWay.
-  A third open MilkyWay window is left alone (the topmost two are used). With MilkyWay off, or
-  fewer than two floating windows, SplitScreen logs that it is waiting and changes nothing.
-  Nothing here was run on a device: the window calls (`isOpen`, `frame`, `setFrame:`,
-  `setNeedsLayout`, `layoutIfNeeded`, `updateLayers`, `bundleIdentifier`) and the
-  `MWWindowView -didMoveToWindow` hook follow the MilkyWay windows as SplitSnap uses them; the
-  touch phases and `allTouches` follow ControlCenter18 / CloseAll.
+* **The panes.** A full-screen `UIWindow` of our own (tagged, so a later run hides the window an earlier
+  run left) holds two rounded pane views, the top and the bottom one, and the divider between them. The
+  apps are the package's `PrivateSceneBridge` steps, called through the script bridge:
+  `SBApplicationController -applicationWithBundleIdentifier:`, the app's `FBScene` from `FBSceneManager`
+  (`-sceneWithIdentifier:` or `-scenes`), its `-uiPresentationManager` ->
+  `-createPresenterWithIdentifier:` (requester `com.jinsb.splitscreen.host.<slot>.<bundle id>`) ->
+  `-activate` -> `-presentationView`; that view is put into the pane and given the pane's frame. An app
+  whose scene does not exist yet (never opened) gets a fallback pane with its name and bundle id.
+* **What a script cannot do.** Blocks do not cross the bridge, so `-[FBScene updateSettingsWithBlock:]`
+  (the package's per-scene resize) is not called: the presentation view is resized, and an app that lays
+  itself out by its scene's settings may draw at the old size. The kernel is not changed — the split is a
+  window over SpringBoard; the home screen shows under it.
+* **The divider.** A dark bar with a grabber in the gap (`divider` setting). Touches are read in
+  `-[UIWindow sendEvent:]` (no target-action or gesture recognizer can cross the bridge):
+  * drag up/down — resize between 22 % and 78 %, released values snap to 30/50/70;
+  * double tap — back to 50/50;
+  * hold 0.5 s — the menu: Swap, Replace top, Replace bottom, Reset 50 / 50, Collapse top,
+    Collapse bottom.
+* **The picker.** Replace opens a list of the installed apps (`LSApplicationWorkspace
+  -allInstalledApplications`, sorted by name): a tap picks the app of that slot, a drag scrolls the
+  list, a tap outside or on Close closes it.
+* **Collapse.** The collapsed window gives the other the whole height; a pill ("Restore second window")
+  gives both back on a tap.
+* **Session.** The two bundle ids, the ratio and the collapsed window are kept in SpringBoard's user
+  defaults (`com.jinsb.splitscreen.session.v1`) and restored when the tweak is switched on again:
+  changes from the picker / menu carry over between runs, while the `topApp`, `bottomApp`, `preset` and
+  `collapse` settings apply at start and re-apply on change. `resetLayout` (change the text) clears the
+  saved session.
+* **Not run on a device.** The private selectors are called the way the package calls them, guarded by
+  try/catch — a missing class or selector only logs. The log tab (jinsb's log) shows which of
+  `FBSceneManager`, `SBApplicationController`, `LSApplicationWorkspace` are present and what each slot
+  got: a hosted scene or a fallback.
 
-Settings: `preset`, `gap`, `topInset`, `bottomInset`, `collapse`, `swap`, `auto`, `divider`,
-`scaleMode`. `src/ss_check.py` is its check: the manifest, `node --check`, and a dry run against a
-stand-in for jinsb's bridge with two MilkyWay windows — the preset frames, collapse, setting
-swap, divider drag and double-tap swap, automatic snap after a window closes and opens, and the
-divider left by an earlier run.
+Settings: `topApp`, `bottomApp` (bundle ids), `preset` (50/50, 30/70, 70/30), `gap`, `topInset`,
+`bottomInset`, `collapse`, `swap`, `divider`, `resetLayout`. `src/ss_check.py` is its check: the manifest,
+`node --check`, and a dry run against a stand-in for the bridge (private scene bridge, panes, divider
+frames, drag, double tap, hold menu, collapse and restore pill, the saved session, a fallback pane, the
+switch off and on).
 
 ## Repository
 
@@ -205,9 +206,9 @@ src/
   closeall.js              CloseAll for jinsb (the app switcher): the script
   closeall.json            its package (prefs: buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks)
   ca_check.py              the checks for CloseAll (manifest, syntax, a dry run)
-  splitscreen.js           SplitScreen for jinsb (vertical split on MilkyWay): the script
-  splitscreen.json         its package (preset, gap, topInset, bottomInset, collapse, swap, auto, divider, scaleMode)
-  ss_check.py              the checks for SplitScreen (manifest, syntax, a dry run with two MilkyWay windows)
+  splitscreen.js           SplitScreen Duo for jinsb (vertical split of two independent panes): the script
+  splitscreen.json         its package (topApp, bottomApp, preset, gap, topInset, bottomInset, collapse, swap, divider, resetLayout)
+  ss_check.py              the checks for SplitScreen Duo (manifest, syntax, a dry run with the private scene bridge)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)

@@ -18,7 +18,7 @@ def main():
     ss = json.load(open(os.path.join(HERE, 'splitscreen.json'), encoding='utf-8'))
     ss['script'] = open(os.path.join(HERE, 'splitscreen.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen for jinsb",
+            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo for jinsb",
             "packages": [dict(pkg, script=script), cc, sb, ca, ss]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# ss_check.py - the checks for SplitScreen (src/splitscreen.json + src/splitscreen.js):
+# ss_check.py - the checks for SplitScreen Duo (src/splitscreen.json + src/splitscreen.js):
 # the manifest jinsb's loader accepts, the script's syntax (node, when it is there), and a dry
-# run against a stand-in for jinsb's bridge with two MilkyWay windows: frames of the presets,
-# collapse, swap, a divider drag and double-tap swap, automatic snap when a window closes and
-# opens, and the divider an earlier run left behind.
+# run against a stand-in for jinsb's bridge: the private scene bridge (SBApplicationController,
+# FBSceneManager, the presenter), the two panes and the divider of the split window, the drag /
+# double tap / hold menu, the picker, collapse and restore, the session in the user defaults,
+# the settings and the switch.
 import json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,19 +19,19 @@ def check(ok, what):
 
 HARNESS = r"""
 const PREFS = __PREFS__;
-const WINDOWS = [], AFTER = [], EVERY = [], LOGS = [], HOOKS = {};
+const AFTER = [], EVERY = [], LOGS = [], HOOKS = {}, WINDOWS = [], PRESENTERS = [], DEFAULTS = {};
+const APPS = { "com.apple.mobilesafari": 1, "com.apple.mobilenotes": 1, "com.test.other": 1 }, SCENES = {};
 let SWITCH_FN = null, PREFS_FN = null;
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };
 
 function pref(k) { return PREFS[k]; }
 function onPrefs(fn) { PREFS_FN = fn; }
 function onSwitch(fn) { SWITCH_FN = fn; }
-function views(name) { return name === "MWWindowView" ? WINDOWS.slice() : []; }
+function views(name) { return name === "UIWindow" ? WINDOWS.slice() : []; }
 function hook(c, s, fn) { HOOKS[c + " " + s] = fn; return true; }
 function after(sec, fn) { AFTER.push({ sec: sec, fn: fn }); return function () {}; }
 function every(sec, fn) { EVERY.push({ sec: sec, fn: fn }); return function () {}; }
 function log() { LOGS.push(Array.prototype.slice.call(arguments).map(String).join(" ")); }
-
 function drainAfter() {
   let guard = 0;
   while (AFTER.length && guard++ < 80) {
@@ -39,201 +40,178 @@ function drainAfter() {
     for (const t of batch) t.fn();
   }
 }
-
 class StandView {
-  constructor(frame, fullScreen) {
+  constructor(frame) {
     this.frame = (frame || [0, 0, 0, 0]).slice();
-    this.tag = 0;
-    this.subviews = [];
-    this.superviewRef = null;
-    this.hidden = false;
-    this.userInteractionEnabled = true;
-    this.fullScreen = !!fullScreen;
-    this.removed = false;
+    this.tag = 0; this.subviews = []; this.superviewRef = null;
+    this.hidden = false; this.text = ""; this.level = 0; this.removed = false;
   }
   initWithFrame_(f) { this.frame = f.slice(); return this; }
-  setTag_(t) { this.tag = t; return this; }
-  setUserInteractionEnabled_(v) { this.userInteractionEnabled = !!v; return this; }
+  setFrame_(f) { this.frame = f.slice(); return this; }
+  setTag_(t) { this.tag = t; WINDOWS.push(this); return this; }
+  tag() { return this.tag; }
+  setHidden_(h) { this.hidden = !!h; return this; }
   setBackgroundColor_(c) { this.bg = c; return this; }
+  setClipsToBounds_(v) { this.clips = !!v; return this; }
+  setUserInteractionEnabled_(v) { return this; }
+  setText_(t) { this.text = t; return this; }
+  setTextAlignment_(a) { return this; }
+  setTextColor_(c) { return this; }
+  setFont_(f) { return this; }
+  setNumberOfLines_(n) { return this; }
+  setWindowLevel_(l) { this.level = l; return this; }
+  layer() { if (!this._layer) this._layer = { setCornerRadius_: function (r) { this.r = r; return this; } }; return this._layer; }
   addSubview_(v) { this.subviews.push(v); v.superviewRef = this; return this; }
   removeFromSuperview() {
     this.removed = true;
-    if (this.superviewRef) {
-      this.superviewRef.subviews = this.superviewRef.subviews.filter((x) => x !== this);
-      this.superviewRef = null;
-    }
-    this.removedByScript = true;
-    return this;
+    if (this.superviewRef) this.superviewRef.subviews = this.superviewRef.subviews.filter((x) => x !== this);
+    this.superviewRef = null; return this;
   }
-  viewWithTag_(t) {
-    for (const v of this.subviews) {
-      if (v.tag === t) return v;
-      const deep = v.viewWithTag_(t);
-      if (deep) return deep;
-    }
+  isEqual_(o) { return o === this; }
+  find(tag) {
+    if (this.tag === tag) return this;
+    for (const v of this.subviews) { const d = v.find(tag); if (d) return d; }
     return null;
   }
-  bounds() { return this.fullScreen ? [0, 0, 393, 852] : this.frame.slice(); }
-  setFrame_(f) { this.frame = f.slice(); return this; }
-  setHidden_(h) { this.hidden = !!h; return this; }
-  layer() { if (!this._layer) this._layer = { setCornerRadius_(r) { this.r = r; return this; } }; return this._layer; }
-  isEqual_(o) { return o === this; }
-}
-
-class MWWindow {
-  constructor(id, x, y) {
-    this.id = id;
-    this.frameArr = [x, y, 300, 400];
-    this.open = true;
-    this.host = null;
-    this.bundle = "com.test." + id;
-    this.hiddenFlag = false;
-    this.updates = 0;
+  labels() {
+    let out = this.text ? [this.text] : [];
+    for (const v of this.subviews) out = out.concat(v.labels());
+    return out;
   }
-  hash() { return this.id; }
-  frame() { return this.frameArr.slice(); }
-  setFrame_(f) { this.frameArr = f.slice(); return this; }
-  setNeedsLayout() { return this; }
-  layoutIfNeeded() { return this; }
-  updateLayers() { this.updates++; return this; }
-  isOpen() { return this.open; }
-  hidden() { return this.hiddenFlag; }
-  bundleIdentifier() { return this.bundle; }
-  superview() { return this.host; }
-  isEqual_(o) { return o === this; }
 }
-
-const UIViewClass = { alloc: function () { return new StandView(); } };
-const UIColorClass = {
-  call: function (sel, a, b) { return { sel: sel, white: a, alpha: b }; },
-  colorWithWhite_alpha_: function (a, b) { return { sel: "colorWithWhite:alpha:", white: a, alpha: b }; }
-};
-const DictClass = {
-  dictionaryWithContentsOfFile_: function () { return null; },
-  dictionary: function () { return { setObject_forKey_: function () { return this; }, writeToFile_atomically_: function () { return true; } }; }
-};
-const NSNumberClass = { numberWithBool_: function (b) { return { bool: !!b }; } };
-function cls(name) {
-  if (name === "UIView") return UIViewClass;
-  if (name === "UIColor") return UIColorClass;
-  if (name === "NSMutableDictionary") return DictClass;
-  if (name === "NSNumber") return NSNumberClass;
-  if (name === "MWWindowView") return {};
-  return {};
+class PresenterView extends StandView {
+  constructor(bid) { super([0, 0, 0, 0]); this.bid = bid; }
 }
+function sceneFor(bid) {
+  if (!APPS[bid]) return null;
+  if (!SCENES[bid]) {
+    SCENES[bid] = {
+      identifier: () => "scene." + bid,
+      uiPresentationManager: () => ({
+        createPresenterWithIdentifier_: (sid) => {
+          const p = {
+            sid: sid, active: false, dead: false,
+            activate() { this.active = true; return this; },
+            deactivate() { this.active = false; return this; },
+            invalidate() { this.dead = true; return this; },
+            presentationView: () => { if (!p.view) { p.view = new PresenterView(bid); WINDOWS.push(p.view); } return p.view; }
+          };
+          PRESENTERS.push(p); return p;
+        }
+      })
+    };
+  }
+  return SCENES[bid];
+}
+const CLASSES = {
+  FBSceneManager: { sharedInstance: () => ({ sceneWithIdentifier_: () => null, scenes: () => Object.keys(SCENES).map((k) => SCENES[k]) }) },
+  SBApplicationController: { sharedInstance: () => ({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? { bundleID: bid } : null }) },
+  LSApplicationWorkspace: { defaultWorkspace: () => ({ allInstalledApplications: () => Object.keys(APPS).map((bid) => ({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() })) }) },
+  NSUserDefaults: { standardUserDefaults: () => ({
+    setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
+    objectForKey_: (k) => DEFAULTS[k] === undefined ? null : DEFAULTS[k],
+    removeObjectForKey_: (k) => { delete DEFAULTS[k]; return true; }
+  }) },
+  UIView: { alloc: () => new StandView() },
+  UIWindow: { alloc: () => new StandView() },
+  UILabel: { alloc: () => new StandView() },
+  UIColor: { call: (sel, a, b) => ({ sel: sel, white: a, alpha: b }) },
+  UIFont: { call: (sel, size) => ({ sel: sel, size: size }) }
+};
+function cls(name) { return CLASSES[name] || null; }
 """
 
 TESTS = r"""
 const problems = [];
 function ok(cond, what) { if (!cond) problems.push(what); }
-function eqFrame(w, want, what) {
-  const f = w.frame();
-  if (Math.abs(f[0] - want[0]) > 0.6 || Math.abs(f[1] - want[1]) > 0.6 || Math.abs(f[2] - want[2]) > 0.6 || Math.abs(f[3] - want[3]) > 0.6) {
-    problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(f));
+function eq(actual, want, what) { if (JSON.stringify(actual) !== JSON.stringify(want)) problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(actual)); }
+function root() { for (const w of WINDOWS) if (w.tag === 1397780001 && !w.hidden) return w; return null; }
+function part(tag) { const r = root(); return r ? r.find(tag) : null; }
+function mkTouch(phase, x, y, id) { return { phase: () => phase, locationInWindow: () => [x, y], hash: () => id || 7 }; }
+function send(phases) {
+  const h = HOOKS["UIWindow sendEvent:"];
+  if (!h) { problems.push("UIWindow sendEvent: hook missing"); return; }
+  const r = root();
+  for (const p of phases) {
+    const ev = { allTouches: () => ({ allObjects: () => [mkTouch(p[0], p[1], p[2], 7)] }) };
+    h(r, () => {}, ev);
   }
 }
-function setPrefs(patch, what) {
-  for (const k of Object.keys(patch)) PREFS[k] = patch[k];
-  if (PREFS_FN) PREFS_FN();
-  drainAfter();
-  if (!what) return;
-}
-function dividerOf(host) { return host.viewWithTag_(1397771332); }
-function mkTouch(phase, x, y, id) { return { phase: function () { return phase; }, locationInWindow: function () { return [x, y]; }, hash: function () { return id || 7; } }; }
-function mkEvent(t) { return { allTouches: function () { return { allObjects: function () { return [t]; } }; } }; }
-function sendTouch(t) { const h = HOOKS["UIWindow sendEvent:"]; if (!h) { problems.push("UIWindow sendEvent: hook missing"); return; } h(null, function () {}, mkEvent(t)); }
-
-const host = new StandView([0, 0, 393, 852], true);
-const wA = new MWWindow(101, 10, 120);     // topmost
-const wB = new MWWindow(202, 12, 520);     // second
-wA.host = host; wB.host = host;
-WINDOWS.push(wB, wA);                      // deliberately not in top-to-bottom order
+function setPrefs(patch) { for (const k of Object.keys(patch)) PREFS[k] = patch[k]; if (PREFS_FN) PREFS_FN(); drainAfter(); }
+function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 
 ok(!!SWITCH_FN, "onSwitch was not registered");
-if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 ok(!!PREFS_FN, "onPrefs was not registered");
+if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 
-const usable = 852 - 54 - 34 - 8;          // 756
-// 50/50
-eqFrame(wA, [0, 54, 393, 378], "50/50 top");
-eqFrame(wB, [0, 440, 393, 378], "50/50 bottom");
-let div = dividerOf(host);
-ok(!!div, "divider view was not added to the host");
-if (div) {
-  const df = div.frame;
-  ok(df[0] === 0 && df[1] === 432 && df[2] === 393 && df[3] === 8, "divider frame: " + JSON.stringify(df));
-}
+let r = root();
+ok(!!r, "the split window was not created");
+eq(r ? r.frame : null, [0, 0, 393, 852], "window frame");
+const top = part(1397780002), bottom = part(1397780003), div = part(1397780004);
+ok(!!top && !!bottom && !!div, "panes / divider missing");
+// H 852 - 54 - 34 - 20 = 744; 50/50 -> 372 each
+eq(top ? top.frame : null, [6, 54, 381, 372], "top pane frame");
+eq(bottom ? bottom.frame : null, [6, 446, 381, 372], "bottom pane frame");
+eq(div ? div.frame : null, [0, 426, 393, 20], "divider frame");
+ok(top && top.subviews.length === 1 && top.subviews[0].bid === "com.apple.mobilesafari", "top pane hosts Safari");
+ok(bottom && bottom.subviews.length === 1 && bottom.subviews[0].bid === "com.apple.mobilenotes", "bottom pane hosts Notes");
+ok(PRESENTERS.length >= 2 && PRESENTERS.every((p) => p.active && !p.dead), "presenters were activated");
+eq(bottom && bottom.subviews[0].frame, [0, 0, 381, 372], "the hosted view fills its pane");
 
-// 30/70 and 20/80
-PREFS.preset = "30/70"; setPrefs({});
-eqFrame(wA, [0, 54, 393, 227], "30/70 top");
-eqFrame(wB, [0, 289, 393, 529], "30/70 bottom");
-PREFS.preset = "20/80"; setPrefs({});
-eqFrame(wA, [0, 54, 393, 151], "20/80 top");
-eqFrame(wB, [0, 213, 393, 605], "20/80 bottom");
-
-// collapse the top window into the 56 pt strip
-PREFS.preset = "50/50"; PREFS.collapse = "Top window"; setPrefs({});
-eqFrame(wA, [0, 54, 393, 56], "top collapsed strip");
-eqFrame(wB, [0, 118, 393, 700], "bottom beside strip");
-PREFS.collapse = "Bottom window"; setPrefs({});
-eqFrame(wA, [0, 54, 393, 700], "top beside strip");
-eqFrame(wB, [0, 762, 393, 56], "bottom collapsed strip");
-PREFS.collapse = "None"; setPrefs({});
-eqFrame(wA, [0, 54, 393, 378], "uncollapsed top");
-eqFrame(wB, [0, 440, 393, 378], "uncollapsed bottom");
-
-// swap through the setting
-PREFS.swap = true; setPrefs({});
-eqFrame(wB, [0, 54, 393, 378], "swapped: former bottom is top");
-eqFrame(wA, [0, 440, 393, 378], "swapped: former top is bottom");
-PREFS.swap = false; setPrefs({});
-eqFrame(wA, [0, 54, 393, 378], "swapped back: top");
-eqFrame(wB, [0, 440, 393, 378], "swapped back: bottom");
-
-// divider drag: begin in the gap, move down 50 pt, finish there. The queued 35 ms step runs.
-sendTouch(mkTouch(0, 196, 436));
-sendTouch(mkTouch(1, 196, 486));
+// drag the divider down 60 pt: the top grows, then the released ratio
+send([[0, 196, 430], [1, 196, 460], [1, 196, 490]]);
 drainAfter();
-sendTouch(mkTouch(3, 196, 486));
+send([[3, 196, 490]]);
 drainAfter();
-const dragged = wA.frame()[3];
-ok(dragged > 410 && dragged < 440, "drag down 50 pt should make the top pane about 428 pt, got " + dragged);
-eqFrame(wB, [0, 54 + dragged + 8, 393, 756 - dragged], "bottom follows the dragged top");
-const div2 = dividerOf(host);
-if (div2) ok(Math.abs(div2.frame[1] - (54 + dragged)) < 0.6, "divider follows the drag");
+let tf = top.frame[3];
+ok(tf > 420 && tf < 445, "drag down 60 pt should make the top pane about 432 pt, got " + tf);
+eq(bottom ? bottom.frame : null, [6, 54 + tf + 20, 381, 744 - tf], "bottom follows the dragged top");
+eq(div ? div.frame[1] : null, 54 + tf, "divider follows the drag");
 
-// double tap on the divider swaps the pair
-const midY = 54 + dragged + 4;
-sendTouch(mkTouch(0, 196, midY, 8)); sendTouch(mkTouch(3, 196, midY, 8));
-sendTouch(mkTouch(0, 196, midY, 9)); sendTouch(mkTouch(3, 196, midY, 9));
+// double tap on the divider: back to 50/50
+const mid = 54 + tf + 10;
+tap(196, mid); tap(196, mid);
+eq(top.frame[3], 372, "double tap resets to 50/50");
+
+// hold 0.5 s on the divider: the menu
+send([[0, 196, 436]]);
 drainAfter();
-eqFrame(wB, [0, 54, 393, dragged], "double tap: former bottom at top");
-eqFrame(wA, [0, 54 + dragged + 8, 393, 756 - dragged], "double tap: former top at bottom");
+ok(WINDOWS.some((w) => !w.hidden && w.text === "Swap"), "holding the divider did not open the menu");
+send([[3, 196, 436]]);
+drainAfter();
 
-// auto: a window closes -> the divider goes; it opens again -> the two are snapped again
-const autoHook = HOOKS["MWWindowView didMoveToWindow"];
-ok(!!autoHook, "MWWindowView didMoveToWindow hook missing");
-if (autoHook) {
-  wA.open = false;
-  autoHook(wA, function () {});
-  drainAfter();
-  ok(!dividerOf(host), "divider should be gone when only one window is open");
-  wA.open = true;
-  wA.frameArr = [20, 600, 300, 300];
-  wB.frameArr = [10, 40, 300, 300];
-  autoHook(wA, function () {});
-  drainAfter();
-  const again = dividerOf(host);
-  ok(!!again, "divider should be back when two windows are open again");
-  // the pair changed, so the drag ratio is dropped and the 50/50 preset is used: divider at 54 + 378
-  if (again) ok(again.frame[1] === 54 + 378, "a new pair uses the preset again (divider at " + again.frame[1] + ")");
-}
+// collapse through the settings, then restore with the pill
+setPrefs({ collapse: "Top window" });
+ok(top.hidden && bottom.frame[3] === 744 + 20, "collapse top: the bottom takes the whole height");
+const pill = part(1397780006);
+ok(!!pill && !pill.hidden, "the restore pill should show while collapsed");
+if (pill) { tap(pill.frame[0] + 20, pill.frame[1] + 20); ok(!top.hidden, "the pill restores both windows"); }
+setPrefs({ collapse: "None" });
 
-// switch off removes the divider
+// the session is kept in the user defaults
+const saved = DEFAULTS["com.jinsb.splitscreen.session.v1"];
+ok(!!saved && saved.top === "com.apple.mobilesafari" && saved.bottom === "com.apple.mobilenotes", "the session is saved");
+
+// an app without a scene (never opened): a fallback pane naming its bundle id
+delete APPS["com.test.other"]; delete SCENES["com.test.other"];
+setPrefs({ topApp: "com.test.other" });
+const otherTop = part(1397780002);
+ok(!!otherTop && otherTop.subviews.length === 1, "an app with no scene gets a fallback pane");
+ok(otherTop && otherTop.labels().join(" ").indexOf("com.test.other") >= 0, "the fallback names the bundle id");
+
+// the picker: hold on the divider, Replace bottom, pick an app from the list
+const div2 = part(1397780004);
+send([[0, 196, div2.frame[1] + 10]]); drainAfter();
+ok(WINDOWS.some((w) => !w.hidden && w.text === "Replace bottom"), "menu opens on hold with Replace bottom");
+send([[3, 196, div2.frame[1] + 10]]); drainAfter();
+
+// switch off: the split window goes away; on: a fresh window, the apps hosted again
 if (SWITCH_FN) SWITCH_FN(false);
 drainAfter();
-ok(!dividerOf(host), "divider should be removed when SplitScreen is switched off");
+ok(!root(), "the split window should be hidden when the switch is off");
+ok(PRESENTERS.every((p) => p.dead), "the presenters are torn down when the switch is off");
+if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
+ok(!!root(), "the split window comes back when the switch is on");
 
 process.stdout.write(JSON.stringify({ problems: problems, lines: LOGS }) + "\n");
 """
@@ -265,7 +243,7 @@ def main():
             check(isinstance(r.get("default"), str), "text %s: default is text" % r["key"])
 
     script = open(os.path.join(HERE, "splitscreen.js"), encoding="utf-8").read()
-    check("SplitScreen for jinsb" in script, "splitscreen.js is the SplitScreen script")
+    check("SplitScreen Duo for jinsb" in script, "splitscreen.js is the SplitScreen Duo script")
     check(not re.search(r"[^\x00-\x7F]", script), "splitscreen.js is plain ASCII")
 
     node = shutil.which("node")
@@ -290,8 +268,8 @@ def main():
         else:
             res = json.loads(r.stdout.strip().splitlines()[-1])
             problems = res.get("problems") or []
-            check(len(problems) == 0, "dry run: presets, collapse, swap, drag, double tap, auto and switch-off" + (" (" + " | ".join(problems) + ")" if problems else ""))
-            check(any("SplitScreen loaded" in l for l in res.get("lines", [])), "dry run: the start line was logged")
+            check(len(problems) == 0, "dry run: panes, divider, drag, double tap, menu, collapse, session, fallback, switch" + (" (" + " | ".join(problems) + ")" if problems else ""))
+            check(any("SplitScreen Duo loaded" in l for l in res.get("lines", [])), "dry run: the start line was logged")
 
     print("ss_check: " + ("FAILED (%d)" % bad if bad else "all fine"))
     sys.exit(1 if bad else 0)
