@@ -294,7 +294,12 @@ function __send(r, sel, a) {
     case "recentAppLayouts": return WA(LAYOUTS);
     case "_deleteAppLayoutsMatchingBundleIdentifier:": {
       const b = String(a[0]); DELETED.push(b);
-      LAYOUTS = LAYOUTS.filter((l) => l.data.bundle !== b);
+      // a layout goes when one of its items is of that app (a group of apps: that app's item is taken out)
+      LAYOUTS = LAYOUTS.filter((l) => {
+        const items = l.data.items ? l.data.items : [l.data.item];
+        for (let i = 0; i < items.length; i++) if (items[i].data.bundle === b || l.data.bundle === b) return false;
+        return true;
+      });
       return undefined;
     }
     case "view": return r.data.root ? wrap(r.data.root) : wrap(SUGGEST_VIEW);
@@ -475,11 +480,12 @@ try {
 
   // ---- the tweak's switch off: button, badges and suggestions are put back
   switchTo(false);
+  const closedBeforeOff = DELETED.length;
   P(!viewWithTag(SCREEN, BUTTON) && !viewWithTag(SCREEN, BACKDROP), "the switch off left the button on the switcher");
   P(!viewWithTag(cardWeather, BADGE) && !viewWithTag(cardMusic, BADGE), "the switch off left lock badges on the cards");
   P(SUGGEST_VIEW.hidden === false, "the switch off did not put the suggestions back");
   sendTouch(350, 81, 350, 81); runTimers();
-  P(DELETED.length === 1, "a tap closed an app while the tweak was switched off");
+  P(DELETED.length === closedBeforeOff, "a tap closed an app while the tweak was switched off: " + JSON.stringify(DELETED));
 
   // ---- and on again: the button comes back on a card event
   switchTo(true);

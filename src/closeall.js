@@ -680,7 +680,8 @@ function cardVisible(card, np) {
     const layout = layoutOfView(card);
     const ids = idsOfLayout(layout);
     if (ids.bundle && ids.bundle === np) return { vis: false, dehydrated: false };
-    const c = card.call("contentView");
+    let c = null;
+    try { if (hasMethod(card, "contentView")) c = card.call("contentView"); } catch (e) { c = null; }
     let ck = 0;
     while (c && ck++ < 3) {
       const name = classOf(c);
