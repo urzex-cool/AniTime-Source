@@ -1,4 +1,4 @@
-// CloseAll 1.1.0 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
+// CloseAll 1.1.3 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
 // (github.com/nahtedetihw/CloseAll, com.nahtedetihw.closeall, iOS 15-16) ported to jinsb as a script tweak for
 // iOS 27.0 - 27.2.x.
 //
@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.1.1";
+const CA_VERSION = "1.1.3";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -613,19 +613,22 @@ function cardVisible(card, np) {
 function refreshVisibility(optimistic) {
   if (!st.active) return;
   const np = nowPlayingCached();
-  let vis = false, dehydrated = false, sawCard = false;
+  let vis = false, dehydrated = false, sawCard = false, inWin = false;
   for (const h in st.cardObj) {
     sawCard = true;
+    let w = null;
+    try { w = st.cardObj[h].window(); } catch (e) {}
+    if (!w) { delete st.cardObj[h]; delete st.cardInfo[h]; continue; }     // gone from the window: not a card of the switcher now
+    inWin = true;
     let res = { vis: false, dehydrated: false };
     try { res = cardVisible(st.cardObj[h], np); } catch (e) {}
     if (res.vis) { vis = true; break; }
     if (res.dehydrated) dehydrated = true;
-    try { if (!st.cardObj[h].window()) { delete st.cardObj[h]; delete st.cardInfo[h]; } } catch (e) {}
   }
   // (no card was hit-tested, but one is there as the "dehydrated" snapshot the system makes: the switcher is on
   // screen - see below, trust it as well)
   if (!vis && dehydrated) vis = true;
-  if (!vis && optimistic && st.button) vis = true;      // a card just came in: show now, the tick hides it if it is not there
+  if (!vis && optimistic && inWin && st.button) vis = true;      // a card just came in: show now, the tick hides it if it is not there
   if (vis) {
     if (!st.button) return;
     if (!st.visible) { showButton(); calog("switcher on screen"); }
