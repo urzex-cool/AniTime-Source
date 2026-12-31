@@ -190,50 +190,59 @@ function clockIndexFor(host) {
 // What the lock screen draws there (iOS 18+): the time is a _UILegibilityLabel's glyphs in a UIImageView,
 // the date a UILabel, possibly inside a _SBFLockScreenDateStringView. They are looked for by name as well,
 // because the date can sit a level down, or beside the date view rather than in it.
-function isStockText(v) {
-  let name = "";
-  try { name = String(v.class()); } catch (e) {}
-  return name.indexOf("UIImageView") >= 0 || name.indexOf("Label") >= 0 || name.indexOf("DateString") >= 0;
-}
 function classOf(v) { try { return String(v.class()); } catch (e) { return "?"; } }
-function hideOne(v) {
-  try { if (!v.hidden) v.setHidden_(true); } catch (e) {}
-  try { v.setAlpha_(0); } catch (e) {}
-}
 function hideStockTime(host) {
   let any = false;
+  // whether a view is text is asked of the view itself; a failure here must not stop the hiding
+  function isText(v) {
+    let name = "";
+    try { name = String(v.class()); } catch (e) {}
+    return name.indexOf("UIImageView") >= 0 || name.indexOf("Label") >= 0 || name.indexOf("DateString") >= 0;
+  }
+  function subsOf(v) {
+    let list = [];
+    try { list = v.subviews() || []; } catch (e) {}
+    return list;
+  }
+  function notOurs(v) {
+    let tag = null;
+    try { tag = v.tag(); } catch (e) {}
+    return tag !== CLOCK_TAG;
+  }
+  function hide(v) {
+    let hidden = false;
+    try { hidden = !!v.hidden; } catch (e) {}
+    if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
+    try { v.setAlpha_(0); } catch (e) {}
+  }
   try {
-    const subs = host.subviews() || [];
+    const subs = subsOf(host);
     for (let i = 0; i < subs.length; i++) {
-      const v = subs[i];
-      if (!v) continue;
-      try { if (v.tag() === CLOCK_TAG) continue; } catch (e) {}
-      hideOne(v);
+      if (!subs[i] || !notOurs(subs[i])) continue;
+      hide(subs[i]);
       any = true;
     }
     // one level down: the time's glyph label inside its image view, the date label inside its string view
     for (let i = 0; i < subs.length; i++) {
-      const inner = [];
-      try { inner = subs[i].subviews() || []; } catch (e) {}
+      if (!subs[i]) continue;
+      const inner = subsOf(subs[i]);
       for (let k = 0; k < inner.length; k++) {
-        if (!inner[k] || !isStockText(inner[k])) continue;
-        try { if (inner[k].tag() === CLOCK_TAG) continue; } catch (e) {}
-        hideOne(inner[k]);
+        if (!inner[k] || !notOurs(inner[k]) || !isText(inner[k])) continue;
+        hide(inner[k]);
         any = true;
       }
     }
     // the date view's neighbours: the stock date and time can be laid out beside it instead of in it
     let parent = null;
     try { parent = host.call("superview"); } catch (e) {}
-    const sibs = parent ? (parent.subviews() || []) : [];
+    const sibs = parent ? subsOf(parent) : [];
     for (let i = 0; i < sibs.length; i++) {
       const v = sibs[i];
       if (!v || v === host) continue;
-      if (isStockText(v)) { hideOne(v); any = true; continue; }
-      const inner = [];
-      try { inner = v.subviews() || []; } catch (e) {}
+      if (isText(v)) { hide(v); any = true; continue; }
+      const inner = subsOf(v);
       for (let k = 0; k < inner.length; k++) {
-        if (inner[k] && inner[k].tag() !== CLOCK_TAG && isStockText(inner[k])) { hideOne(inner[k]); any = true; }
+        if (inner[k] && notOurs(inner[k]) && isText(inner[k])) { hide(inner[k]); any = true; }
       }
     }
   } catch (e) {}

@@ -133,7 +133,7 @@ try {
   const before = HIDDEN.seen.length;
   hideStockTime(dateView);
   const changed = HIDDEN.seen.length - before;
-  if (changed !== 10) probeProblems.push("hideStockTime made " + changed + " changes, expected 10 (hidden + alpha 0: the container, its time image and glyph label, the date label and its string view)");
+  if (changed !== 10) probeProblems.push("hideStockTime made " + changed + " changes, expected 10 (hidden + alpha 0: the container, its time image and glyph label, the date label and its string view); seen: " + JSON.stringify(HIDDEN.seen.slice(before)));
 } catch (e) { probeProblems.push(String(e)); }
 """
 
