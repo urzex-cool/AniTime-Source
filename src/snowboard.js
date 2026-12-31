@@ -331,6 +331,7 @@ function lzma2Decode(src, start, dictProp) {
   const ringSize = Math.min(dictSize, 1 << 24);     // 16 MB is enough for a tar of a theme
   const ring = new Uint8Array(ringSize); let rpos = 0;
   const out = []; let outLen = 0;
+  let posTotal = 0;                                  // bytes decoded since the dictionary was reset (for the posState)
   let p = start, propsByte = -1, lc = 3, lp = 0, pb = 2, state = 0, rep0 = 0, rep1 = 0, rep2 = 0, rep3 = 0;
   let probs = null;
 
@@ -349,7 +350,7 @@ function lzma2Decode(src, start, dictProp) {
     };
   }
   // one LZMA chunk: a range decoder over the chunk's bytes
-  function rangeDecode(data, dataLen, outLimit, outChunks) {
+  function rangeDecode(data, dataLen, outLimit, outChunks, posBase) {
     const rc = { pos: 1, range: 0xFFFFFFFF, code: 0 };
     for (let i = 0; i < 4; i++) rc.code = ((rc.code * 256) + (data[rc.pos++] | 0)) >>> 0;
     const norm = () => { if (rc.range < 0x01000000) { rc.range = (rc.range * 256) >>> 0; rc.code = ((rc.code * 256) + (rc.pos < dataLen ? (data[rc.pos++] | 0) : 0)) >>> 0; } };
@@ -373,11 +374,11 @@ function lzma2Decode(src, start, dictProp) {
     const put = (b) => { ring[rpos] = b; rpos = (rpos + 1) & (ringSize - 1); };
     const get = (dist) => ring[(rpos - dist - 1) & (ringSize - 1)];
     while (done < limit) {
-      const posState = done & posMask;
+      const posState = (posBase + done) & posMask;
       if (!bit(probs.isMatch, (state << 4) + posState)) {
         // literal: the context is the previous byte's top bits (lc / lp), the bittree over the literal probabilities
-        const prev = done > 0 ? ring[(rpos - 1) & (ringSize - 1)] : 0;
-        const litCtx = ((done & ((1 << lp) - 1)) << lc) + (prev >> (8 - lc));
+        const prev = (posBase + done) > 0 ? ring[(rpos - 1) & (ringSize - 1)] : 0;
+        const litCtx = (((posBase + done) & ((1 << lp) - 1)) << lc) + (prev >> (8 - lc));
         const base = 0x300 * litCtx;
         let sym = 1;
         if (state >= 7) { let matchByte = get(rep0); do { const mbit = (matchByte >>> 7) & 1; matchByte <<= 1; const b = bit(probs.lit, base + 0x100 + (mbit << 8) + sym); sym = (sym << 1) | b; if (b !== mbit) break; } while (sym < 0x100); }
@@ -430,15 +431,16 @@ function lzma2Decode(src, start, dictProp) {
     const reset = (c >> 5) & 3;
     let unpacked, compressed;
     if (c >= 0xC0) { unpacked = ((c & 0x1f) << 16) + u16 + 1; compressed = c16 + 1; } else { unpacked = u16; compressed = c16 + 1; }
-    if (reset === 3) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; lc = 3; lp = 0; pb = 2; probs = null; }
+    if (reset === 3) { ring.fill(0); rpos = 0; state = 0; rep0 = rep1 = rep2 = rep3 = 0; lc = 3; lp = 0; pb = 2; probs = null; posTotal = 0; }
     if (reset === 2) { state = 0; rep0 = rep1 = rep2 = rep3 = 0; probs = null; }
     if (reset === 1) { state = 0; rep0 = rep1 = rep2 = rep3 = 0; }
     if (reset === 2 || reset === 3) { const pr = src[p++]; lc = pr % 9; lp = Math.floor((pr / 9) % 5); pb = Math.floor(pr / 45); propsByte = pr; }
     if (probs === null) makeProbs();
     const data = src.subarray(p, p + compressed); p += compressed;
     const chunks = [];
-    const r = rangeDecode(data, compressed, unpacked, chunks);
+    const r = rangeDecode(data, compressed, unpacked, chunks, posTotal);
     if (r.out !== unpacked) { log("SnowBoard: xz: chunk size " + r.out + " != " + unpacked); return null; }
+    posTotal += unpacked;
     for (const ch of chunks) { out.push(ch); outLen += ch.length; }
   }
   const all = new Uint8Array(outLen); let o = 0; for (const c of out) { all.set(c, o); o += c.length; }
