@@ -42,31 +42,43 @@
     r = {v,size,rev:revision,undo:[]};
     records.set(key,r);
     round(r,v,value);
-    const materials = [];
-    for (const child of v.subviews() || []) {
-      const name = String(child).split(':')[0];
-      if (/MaterialView|VisualEffectView|BackdropView|GlassView/.test(name)) {
-        round(r,child,value);
-        materials.push(child);
-      } else if (hide && /Label/.test(name)) change(r,child,'isHidden','setHidden:',true);
+    if (hide) for (const child of v.subviews() || []) {
+      if (/Label/.test(String(child).split(':')[0])) change(r,child,'isHidden','setHidden:',true);
     }
     if (mode === 'Liquid Glass') return;
-    if (mode === 'Блюр iOS 15') {
-      if (!effect) effect = cls('UIBlurEffect').call('effectWithStyle:',16); // systemMaterialDark
-      if (!effect) return;
-      const fx = cls('UIVisualEffectView').alloc().initWithEffect_(effect);
-      fx.setFrame_(b);
-      fx.setAutoresizingMask_(18);
-      fx.setUserInteractionEnabled_(false);
-      v.call('insertSubview:atIndex:',fx,0);
-      r.undo.push(() => fx.removeFromSuperview());
-    } else {
+    const blur = mode === 'Блюр iOS 15';
+    if (blur && !effect) effect = cls('UIBlurEffect').call('effectWithStyle:',16);
+    if (blur && !effect) return;
+    // Replace the native effect in place, retaining its contentView and hit testing.
+    const visual = cls('UIVisualEffectView');
+    const stack = [[v,0]];
+    let remaining = 32, replaced = false;
+    while (stack.length && remaining > 0) {
+      const [parent,depth] = stack.pop();
+      for (const child of parent.subviews() || []) {
+        if (--remaining < 0) break;
+        const name = String(child).split(':')[0];
+        if (targets.some(t => name.includes(t))) continue;
+        if (child.call('isKindOfClass:',visual)) {
+          const old = child.call('effect');
+          if (!old || /Vibrancy/.test(String(old))) continue;
+          const frame = child.bounds();
+          if (frame[2] < b[2]*0.8 || frame[3] < b[3]*0.8) continue;
+          change(r,child,'effect','setEffect:',blur ? effect : null);
+          replaced = true;
+          round(r,child,value);
+        } else if (/GlassHighlight|GlassRim|SpecularHighlight|GlassReflection/.test(name)) {
+          change(r,child,'isHidden','setHidden:',true);
+        } else if (depth < 3 && !/Label|ImageView/.test(name)) stack.push([child,depth+1]);
+      }
+    }
+    if (blur && !replaced && !warned) {
+      log('ControlCenter27: no matching blur surface in '+String(v).split(':')[0]);
+      warned = true;
+    }
+    if (!blur) {
       const fill = cls('UIColor').call('colorWithWhite:alpha:',mode === 'Светлый' ? 1 : 0.16,0.75);
       change(r,v,'backgroundColor','setBackgroundColor:',fill);
-    }
-    for (const m of materials) {
-      // Do not hide a material that also hosts interactive content.
-      if (!m.call('isUserInteractionEnabled')) change(r,m,'isHidden','setHidden:',true);
     }
   }
   let warned = false;

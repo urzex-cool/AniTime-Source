@@ -1,5 +1,5 @@
 {
-  "id":"com.urzex.controlcenter27", "name":"ControlCenter27", "version":"1.1.0", "author":"urzex-cool · based on Ning’s ControlCenter27", "section":"Control Center",
+  "id":"com.urzex.controlcenter27", "name":"ControlCenter27", "version":"1.1.1", "author":"urzex-cool · based on Ning’s ControlCenter27", "section":"Control Center",
   "description":"Радиус кнопок и модулей Пункта управления, системное размытие в стиле iOS 15.",
   "prefs":[
     {"key":"corner","kind":"slider","title":"Радиус углов (пт)","min":0,"max":60,"step":1,"default":16},
