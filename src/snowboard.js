@@ -107,7 +107,7 @@ function arMembers(bytes) {
   for (let i = 0; i < magic.length; i++) if (bytes[i] !== magic.charCodeAt(i)) return null;
   let p = 8;
   while (p + 60 <= bytes.length) {
-    const hdr = latin1(bytes, p, 60);
+    const hdr = latin1(bytes, p, p + 60);
     if (hdr.slice(58, 60) !== "`\n") break;
     const name = hdr.slice(0, 16).trim().replace(/\/$/, "");
     const size = parseInt(hdr.slice(48, 58).trim(), 10) || 0;
