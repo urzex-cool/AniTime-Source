@@ -83,6 +83,7 @@ function host(cls) {
 function __send(t, s, a) {
   const want = arity_of(s);
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
+  if ((/^setAlpha[:_]$/.test(s) && a[0] === 0) || (/^setHidden[:_]$/.test(s) && a[0])) HIDDEN.seen.push(s);
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
   return host(s);
