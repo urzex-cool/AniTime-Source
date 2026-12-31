@@ -64,6 +64,7 @@ function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
   const o = new Proxy(fn, {
     get(t, k) {
+      if (k === "__cls") return cls;                              // what the object is, for the log
       if (k === "toString") return () => "host(" + cls + ")";      // String(obj) in the script
       if (k === "class") return () => cls;
       if (k === "bounds" || k === "frame") return () => [0, 0, 393, 852];
@@ -74,9 +75,9 @@ function host(cls, subs, superview) {
       if (k === "text") return () => "";
       if (k === "alpha") return () => 1;
       if (k === "hidden") return () => false;
-      if (k === "call") return (s, ...a) => __send(null, s, a);
+      if (k === "call") return (s, ...a) => __send(o, s, a);
       if (typeof k !== "string") return undefined;
-      return (...a) => __send(null, k, a);
+      return (...a) => __send(o, k, a);
     },
     apply() { return host("r"); },
   });
@@ -86,9 +87,21 @@ function host(cls, subs, superview) {
 function __send(t, s, a) {
   const want = arity_of(s);
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
-  if ((/^setAlpha[:_]$/.test(s) && a[0] === 0) || (/^setHidden[:_]$/.test(s) && a[0])) HIDDEN.seen.push(s);
+  // t is the object the message went to. The messages the log (and the reflections of the script) name
+  // their receiver in answer with the receiver's own class, a view's size or a string's text.
+  const me = t || null;
+  const cls = me ? () => String(me.__cls || "?") : () => "?";
+  if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
+  if (/^setHidden[:_]$/.test(s) && a[0]) HIDDEN.seen.push(cls() + " hidden");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
+  // the plain answers the script's reading of a view tree needs: a subview list, a class name, a frame.
+  // The hooks may get a stand-in anywhere, but hideStockTime's walk sees a list and names, not stand-ins
+  if (s === "class") return cls();
+  if (s === "subviews") return [];
+  if (s === "superview") return null;
+  if (s === "bounds" || s === "frame") return [0, 0, 393, 852];
+  if (s === "count") return 0;
   return host(s);
 }
 const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData"];

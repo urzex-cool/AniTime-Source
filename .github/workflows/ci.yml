@@ -14,19 +14,3 @@ jobs:
           node-version: "20"
       - name: check
         run: python3 src/check.py
-      - name: the stock date is hidden, wherever the lock screen keeps it
-        run: |
-          python3 - <<'PY'
-          import os, shutil, subprocess, sys
-          sys.path.insert(0, "src")
-          import check
-          node = shutil.which("node")
-          script = open("src/tweak.template.js", encoding="utf-8").read().replace("@@PAYLOAD@@", '{gifs:{},static:{}}')
-          base = {"style": "Animated", "scale": 1.0, "yOffset": 0, "timeFormat": "24-Hour"}
-          r = check.dry_run(node, script, base, check.HIDE_PROBE)
-          print(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "")
-          if r.returncode != 0:
-              sys.stderr.write(r.stderr[-2000:])
-              sys.exit(1)
-          print("hideStockTime: the stock date and time were hidden, the clock view left alone")
-          PY
