@@ -91,7 +91,8 @@ function __send(t, s, a) {
   if (/^setHidden[:_]$/.test(s) && a[0]) HIDDEN.seen.push(cls() + " hidden");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
-  // the view's own plain answers, as the script reading a view tree expects them
+  // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
+  // superview the probe gave the object, its class through the getter above, a frame, a window
   if (s === "class") return cls();
   if (s === "subviews") return (t && SUBS.get(t)) || [];
   if (s === "superview") return (t && SUPER.get(t)) || null;
@@ -101,6 +102,7 @@ function __send(t, s, a) {
   if (s === "alpha") return 1;
   if (s === "text") return "";
   if (s === "respondsToSelector_") return true;
+  if (s === "tag") return 0;
   return host(s);
 }
 const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData"];
