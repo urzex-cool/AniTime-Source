@@ -51,6 +51,7 @@ const ARITY = {
   "dateFormatFromTemplate:options:locale:": 3, "date": 0, "localeWithLocaleIdentifier:": 1,
   "stringFromDate:": 1, "fontWithName:size:": 2, "systemFontOfSize:weight:": 2,
   "animateWithDuration:animations:": 2, "valueForKey:": 1, "setValue:forKey:": 2, "window": 0, "view": 0,
+  "initWithFrame:": 1, "alloc": 0,
   "superview": 0, "text": 0, "class": 0, "subviews": 0, "bounds": 0, "frame": 0, "hidden": 0,
   "dataWithBase64EncodedString:": 1, "initWithBase64EncodedString:options:": 2, "layer": 0,
   "animationWithKeyPath:": 1, "functionWithName:": 1, "duration": 0, "images": 0,
@@ -63,16 +64,6 @@ const ARITY = {
   "setMinimumScaleFactor:": 1, "setNumberOfLines:": 1, "setText:": 1, "setAutoresizingMask:": 1,
   "setMagnificationFilter:": 1, "setMinificationFilter:": 1, "setContentsGravity:": 1,
   "setShadowColor:": 1, "setShadowOpacity:": 1, "setShadowRadius:": 1, "setShadowOffset:": 1,
-  // the "_" spelling Script.m also accepts: it turns the last underscore into ":" and the rest of the
-  // name's underscores into ":" only where a new part of the selector starts (addAnimation_forKey_ has two)
-  "setImage_": 1, "setHidden_": 1, "setAlpha_": 1, "setFrame_": 1, "setTag_": 1,
-  "setValue_forKey_": 2, "valueForKey_": 1, "setValues_": 1, "setDuration_": 1, "setRepeatCount_": 1,
-  "setRemovedOnCompletion_": 1, "setCalculationMode_": 1, "setKeyTimes_": 1, "setTimingFunction_": 1,
-  "addAnimation_forKey_": 2, "removeAnimationForKey_": 1, "addSubview_": 1,
-  "setBackgroundColor_": 1, "setOpaque_": 1, "setUserInteractionEnabled_": 1, "setClipsToBounds_": 1,
-  "setAutoresizingMask_": 1, "setMagnificationFilter_": 1, "setMinificationFilter_": 1,
-  "setContentsGravity_": 1, "imageWithData_": 1, "dataWithBase64EncodedString_": 1,
-  "stringFromDate_": 1, "animationWithKeyPath_": 1, "functionWithName_": 1,
 };
 // the selector in the one spelling the stand-in's branches compare: the "_" form Script.m accepts is the same
 // method, so removeAnimationForKey_ reaches the branch of removeAnimationForKey: (as addAnimation_forKey_ does)
@@ -81,9 +72,11 @@ function plain_sel(name) {
   return name.slice(0, -1).replace(/_/g, ":") + ":";
 }
 function arity_of(name) {
-  if (name in ARITY) return ARITY[name];
-  // anything not in the table is taken as the getter-like call it looks like: no arguments
-  return 0;
+  const s = plain_sel(name);
+  if (s in ARITY) return ARITY[s];
+  // a selector the table does not know: count its colons, as Script.m counts the parts of the method's name
+  let n = 0; for (let i = 0; i < s.length; i++) if (s[i] === ":") n++;
+  return n;
 }
 function host(cls, subs, superview) {
   const fn = function () { return host("r"); };
@@ -198,9 +191,10 @@ try {
   const tf = hideStockTime.frame;
   if (!tf || Math.abs(tf[1] - 120) > 1 || Math.abs(tf[3] - 92) > 1) probeProblems.push("hideStockTime.frame: expected the time block 120..212, got " + JSON.stringify(tf));
   // a clock of an earlier run (a foreign view with our tag and no mark of this run): its animations gone, it hidden
-  const foreign = host("UIView", [], host("SBFLockScreenDateView"));
+  const foreignDigit = host("UIImageView", [], null);
+  const foreign = host("UIView", [foreignDigit], host("SBFLockScreenDateView"));
+  SUPER.set(foreignDigit, foreign);              // the digit is a subview of the clock view, as it is on the phone
   foreign.setTag_(4242421);
-  const foreignDigit = host("UIImageView", [], foreign);
   foreignDigit.layer().addAnimation_forKey_(host("a"), "0");
   foreignDigit.layer().addAnimation_forKey_(host("a"), "colon");
   const our = host("UIView", [], host("SBFLockScreenDateView"));
