@@ -169,7 +169,7 @@ const BASE_RESP = {
   "SBFluidSwitcherItemContainer": { appLayout: 1 },
   "SBAppLayout": { continuousExposeIdentifier: 1, allItems: 1 },
   "SBDisplayItem": { bundleIdentifier: 1 },
-  "SBMainSwitcherControllerCoordinator": { recentAppLayouts: 1, "_deleteAppLayoutsMatchingBundleIdentifier:": 1, view: 1 },
+  "SBMainSwitcherControllerCoordinator": { recentAppLayouts: 1, "_deleteAppLayoutsMatchingBundleIdentifier:": 1 },
   "SBMainSwitcherViewController": { view: 1, recentAppLayouts: 1, "_deleteAppLayoutsMatchingBundleIdentifier:": 1 },
   "SBMediaController": { nowPlayingApplication: 1 },
   "SBApplication": { bundleIdentifier: 1 },
@@ -485,6 +485,18 @@ try {
   runTimers();
   runTicks();
   P(!!buttonNow && buttonNow.hidden === false && buttonNow.alpha === 1, "the switcher opened again but the button did not come back: hidden=" + (buttonNow && buttonNow.hidden) + " alpha=" + (buttonNow && buttonNow.alpha));
+
+  // ---- fallback when iOS does not send a card event: use the switcher's own view controller, not the coordinator
+  switchTo(false);
+  detach(cardWeather); detach(cardMusic);
+  switchTo(true);
+  callHook("SBMainSwitcherViewController", "viewDidAppear:", wrap(SWITCHER_VC), false);
+  runTimers(); runTicks();
+  const fallbackButton = viewWithTag(ROOT, BUTTON);
+  P(!!fallbackButton && !fallbackButton.hidden && fallbackButton.alpha === 1,
+    "the switcher view controller appeared without card events but Close did not show: " + JSON.stringify(fallbackButton && { hidden: fallbackButton.hidden, alpha: fallbackButton.alpha }));
+  callHook("SBMainSwitcherViewController", "viewWillDisappear:", wrap(SWITCHER_VC), false);
+  P(!!fallbackButton && fallbackButton.hidden && fallbackButton.alpha === 0, "Close remained shown after the switcher view disappeared");
 
   // ---- nothing in the stand-in was asked a selector it does not know (a typo would end up here)
   P(UNKNOWN.length === 0, "selectors the stand-in does not know: " + UNKNOWN.join(", "));

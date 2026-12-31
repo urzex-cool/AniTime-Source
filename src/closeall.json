@@ -1,7 +1,7 @@
 {
   "id": "com.nahtedetihw.closeall",
   "name": "CloseAll",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "author": "ETHN (nahtedetihw) · port for jinsb",
   "section": "Multitasking",
   "description": "CloseAll (com.nahtedetihw.closeall) for the App Switcher, ported to jinsb for iOS 27.0 - 27.2.x: a Close button in the top right corner of the app switcher closes every app in it at once. An app is kept by locking it (swipe down on its card in the switcher; a lock badge shows on the card) or by being the one that is playing now. The app switcher's suggestions are hidden and its cards are made a little smaller, as the original tweak does.",

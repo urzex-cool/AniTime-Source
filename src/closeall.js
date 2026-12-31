@@ -1,4 +1,4 @@
-// CloseAll 1.1.4 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
+// CloseAll 1.1.5 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
 // (github.com/nahtedetihw/CloseAll, com.nahtedetihw.closeall, iOS 15-16) ported to jinsb as a script tweak for
 // iOS 27.0 - 27.2.x.
 //
@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.1.4";
+const CA_VERSION = "1.1.5";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -51,7 +51,8 @@ const st = {
   locks: {},                 // app identifier (continuousExposeIdentifier, or bundle id) -> true
   button: null, backdrop: null, host: null, hostHash: "", buttonShown: false,
   raw: [], cardObj: {}, cardInfo: {}, stepQueued: false, wantShow: false,
-  switcherOpen: false, dumped: false, visible: false, shownTries: 0,
+  switcherOpen: false, switcherPresented: false, switcherView: null,
+  dumped: false, visible: false, shownTries: 0,
   closing: false, touch: null, appliedReset: "",
   hiddenSuggestions: [],     // the suggestion views this tweak hid (put back when it is switched off)
   hooked: [], warned: {},
@@ -462,11 +463,14 @@ function topInset(host) {
   if (!t) { try { const w = host.window(); if (w) t = safeTopOf(w); } catch (e) {} }
   return t;
 }
-function switcherRootView() {
-  const info = switcherInfo();
-  if (!info || !info.obj) return null;
-  try { if (hasMethod(info.obj, "view")) { const v = info.obj.view(); if (v) return v; } } catch (e) {}
-  return null;
+function switcherRootView() { return st.switcherView; }
+function rememberSwitcherView(owner) {
+  if (!owner) return;
+  try {
+    let v = owner;
+    if (hasMethod(owner, "view")) v = owner.view();
+    if (v) { st.switcherView = v; calog("switcher view from " + classOf(owner) + " (" + classOf(v) + ")"); }
+  } catch (e) { cawarn("switcher view: " + e); }
 }
 function buttonFrameIn(host) {
   let W = 0, H = 0;
@@ -634,6 +638,12 @@ function refreshVisibility(optimistic) {
     if (!st.visible) { showButton(); calog("switcher on screen"); }
     return true;
   }
+  // Some iOS 27.2 switcher builds do not send the card's didMoveToWindow hook. The switcher view controller's
+  // appearance is then the reliable signal: keep its own button visible until that controller disappears.
+  if (st.switcherPresented) {
+    if (st.button && !st.buttonShown) showButton();
+    return true;
+  }
   if (st.switcherOpen || st.visible) { hideButton(); calog("switcher gone"); }
   return false;
 }
@@ -781,7 +791,16 @@ function cardEvent(card) {
   if (st.raw.length < 64) st.raw.push(card);
   queueStep();
 }
-function wantShow() { st.wantShow = true; queueStep(); }
+function wantShow(owner, presented) {
+  if (presented && owner) rememberSwitcherView(owner);
+  if (presented) st.switcherPresented = true;
+  st.wantShow = true;
+  queueStep();
+}
+function switcherDidDisappear() {
+  st.switcherPresented = false;
+  hideButton();
+}
 function queueStep() {
   if (st.stepQueued) return;
   st.stepQueued = true;
@@ -844,7 +863,7 @@ function installSwitcherHooks() {
     // CloseAll's own notice that a layout transition began (the switcher is going) and ended (it is there)
     installHook(name, "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coord, ctx) => {
       orig(coord, ctx);
-      if (st.active) hideButton();
+      if (st.active) switcherDidDisappear();
     });
     installHook(name, "switcherContentController:layoutStateTransitionDidEndWithTransitionContext:", (self, orig, ctrl, ctx) => {
       orig(ctrl, ctx);
@@ -853,8 +872,8 @@ function installSwitcherHooks() {
   }
   for (const name of ["SBMainSwitcherViewController", "SBFluidSwitcherViewController"]) {
     if (!cls(name)) continue;
-    installHook(name, "viewDidAppear:", (self, orig, animated) => { orig(animated); if (st.active) wantShow(); });
-    installHook(name, "viewWillDisappear:", (self, orig, animated) => { orig(animated); if (st.active) hideButton(); });
+    installHook(name, "viewDidAppear:", (self, orig, animated) => { orig(animated); if (st.active) wantShow(self, true); });
+    installHook(name, "viewWillDisappear:", (self, orig, animated) => { orig(animated); if (st.active) switcherDidDisappear(); });
   }
 }
 function rememberSuggestion(v) {
@@ -945,6 +964,7 @@ onSwitch((on) => {
     updateAllCards();
   } else {
     calog("off");
+    st.switcherPresented = false;
     detachButton();
     restoreSuggestions();
     removeAllBadges();

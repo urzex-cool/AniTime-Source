@@ -85,13 +85,13 @@ The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDe
 
 ## CloseAll (closes every app of the app switcher), ported too
 
-The jailbreak tweak **CloseAll 1.1.4** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
+The jailbreak tweak **CloseAll 1.1.5** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
 `src/closeall.js` + `src/closeall.json`.
 
 * **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the window
-  the switcher's cards are in (`card.window()`), on a translucent pill. The switcher's views stay in SpringBoard
-  after it is closed (1.0 put the button on the window's root view and it stayed on the home screen), so the
-  button is shown and hidden by the script itself.
+  the switcher's cards are in (`card.window()`), on a translucent pill. If iOS does not deliver a card event, the
+  switcher's own view controller supplies its view and the button is kept visible for that controller's appearance.
+  It is not attached to the coordinator's unrelated root view (which can stay on the home screen).
 * **When it shows.** Once a second, and after a card appears: a card container must be in a window, its ancestors
   not hidden nor faded, its frame on the display, and what `-hitTest:withEvent:` finds at its middle must be the
   card itself (nothing above it: home screen, an app). A card the system shows as a plain "dehydrated" snapshot
