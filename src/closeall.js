@@ -833,7 +833,13 @@ function drain() {
     if (last) {
       try { dumpChain(last); } catch (e) {}
       attachButton(last);
-    } else if (want) attachButton(null);
+    } else if (want) {
+      let card = null;
+      for (const h in st.cardObj) {
+        try { if (st.cardObj[h].window()) { card = st.cardObj[h]; break; } } catch (e) {}
+      }
+      attachButton(card);
+    }
     // a card came into the window while the window was still hidden (the first frame of the switcher's opening):
     // the show waits for the next look (the tick, a second, or the next card event), when the window is on screen
     const onScreen = refreshVisibility(!!last || want);
