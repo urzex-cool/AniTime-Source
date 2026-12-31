@@ -345,7 +345,8 @@ function lzma2Decode(src, start, dictProp) {
       posSlot: new Uint16Array(kNumLenToPosStates * 64).fill(1024),
       specPos: new Uint16Array(kNumFullDistances - kEndPosModelIndex).fill(1024),
       align: new Uint16Array(1 << kNumAlignBits).fill(1024),
-      len: new Uint16Array(2 + (8 << 2) + (4 * 2 + (8 << 2))).fill(1024),   // the length coder: 2 + 8 * 4 choices, then the low bits
+      len: new Uint16Array(2 + 128 + 128 + 256).fill(1024),          // the length coder: choices, low, mid, high
+      repLen: new Uint16Array(2 + 128 + 128 + 256).fill(1024),        // the same, for the repeated distances
     };
   }
   // one LZMA chunk: a range decoder over the chunk's bytes
@@ -360,8 +361,13 @@ function lzma2Decode(src, start, dictProp) {
     const bittreeRev = (arr, base, bits) => { let sym = 1, r = 0; for (let i = 0; i < bits; i++) { const b = bit(arr, base + sym); sym = (sym << 1) | b; r |= b << i; } return r; };
     const direct = (n) => { let r = 0; for (let i = 0; i < n; i++) { rc.range >>>= 1; let b = 0; if (rc.code >= rc.range) { rc.code = (rc.code - rc.range) >>> 0; b = 1; } norm(); r = (r * 2 + b) >>> 0; } return r; };
     const lenDecode = (arr, base, posState) => {
-      const sym = bit(arr, base) ? (bit(arr, base + 1) ? 16 + bittree(arr, base + 2 + (posState << 3) + 128, 8) : 8 + bittree(arr, base + 2 + (posState << 3), 3)) : bittree(arr, base + 2 + (posState << 3), 3);
-      return sym;
+      // the LZMA length coder: choice (1 bit), then choice2 (1 bit) whether the length is in the "low" (2-9) or
+      // "mid" (10-17) bittree of the pos state, else the "high" bittree (18-273) of 8 bits
+      const b0 = 2 + (posState << 3);                // low: 16 pos states * 8 entries from base + 2
+      const b1 = 2 + 128 + (posState << 3);          // mid: 16 pos states * 8 entries from base + 130
+      if (!bit(arr, base)) return bittree(arr, base + b0, 3);
+      if (!bit(arr, base + 1)) return 8 + bittree(arr, base + b1, 3);
+      return 16 + bittree(arr, base + 258, 8);       // high: 256 entries from base + 2 + 128 + 128
     };
     const posMask = (1 << pb) - 1;
     let limit = outLimit, done = 0, curChunk = [];
@@ -386,7 +392,7 @@ function lzma2Decode(src, start, dictProp) {
             if (!bit(probs.isRep0Long, (state << 4) + posState)) { state = state < 7 ? 9 : 11; const b = get(rep0); put(b); curChunk.push(b); done++; continue; }
           } else { let d;
             if (!bit(probs.isRepG1, state)) d = rep1; else { if (!bit(probs.isRepG2, state)) d = rep2; else { d = rep3; rep3 = rep2; } rep2 = rep1; } rep1 = rep0; rep0 = d; }
-          len = lenDecode(probs.len, 2 + 8 * 4 + 4 * 2, posState) + 2;
+          len = lenDecode(probs.repLen, 0, posState) + 2;
           state = state < 7 ? 8 : 11;
         } else {
           rep3 = rep2; rep2 = rep1; rep1 = rep0;
