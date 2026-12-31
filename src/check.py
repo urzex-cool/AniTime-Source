@@ -90,9 +90,11 @@ function __send(t, s, a) {
   const cls = () => (t && t.__cls ? String(t.__cls) : "?");
   // a view remembers that the script hid it, as a real one does; what the script asks it afterwards
   // (-hidden) is the question "is it hidden already: skip my alpha", so the stand-in answers false
-  // there: both messages of the hide then reach the log and every view shows up in it
-  if (/^setHidden[:_]$/.test(s) && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
-  if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
+  // there: both messages of the hide then reach the log and every view shows up in it.
+  // The selectors are compared without the underscore form (the bridge sends "setHidden:" but arrity_of
+  // reads "setHidden_" as one argument, so the script's calls arrive in either spelling)
+  if ((s === "setHidden:" || s === "setHidden_") && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
+  if ((s === "setAlpha:" || s === "setAlpha_") && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
   // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
