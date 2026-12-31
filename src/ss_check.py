@@ -135,13 +135,9 @@ function wrap(x) {
   w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
   return w;
 }
-function cls(name) { const C = CLASSES[name]; if (!C) return null; bind(name); return C; }
-function bind(clsName) {
-  const C = CLASSES[clsName];
-  if (!C || C.__b) return;
-  C.__b = true;
-  C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; };
-}
+// The stand-in is one object, a class when a class name is asked (with .call);
+// jinsb's bridge wraps every object it hands over (a new wrapper each time, -isEqual: apart).
+function cls(name) { const C = CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }
 const CLASSES = {
   FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => null, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
