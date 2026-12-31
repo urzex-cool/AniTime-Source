@@ -9,9 +9,11 @@ def main():
     if "SPRITE_DATA" not in script:
         sys.exit("refresh_repo: src/tweak.js is not the script this build expects")
     pkg = json.load(open(os.path.join(HERE, "package.json"), encoding="utf-8"))
+    cc = json.load(open(os.path.join(HERE, 'controlcenter.json'), encoding='utf-8'))
+    cc['script'] = open(os.path.join(HERE, 'controlcenter.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime - the animated anime-girl clock on the lock screen. Port of AniTime 1.0.3 to jinsb (iOS 27.0 - 27.2.x).",
-            "packages": [dict(pkg, script=script)]}
+            "description": "AniTime & ControlCenter27 for jinsb",
+            "packages": [dict(pkg, script=script), cc]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     open(os.path.join(ROOT, "tweak.built.js"), "w", encoding="utf-8").write(script)
