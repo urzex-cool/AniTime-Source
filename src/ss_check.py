@@ -127,6 +127,14 @@ const CLASSES = {
 // jinsb: a class answers .call(sel, ...args); an object answers its selector as a method (obj.foo_())
 // and .call(sel, ...args) as well (ControlCenter18 uses it on instances). Here a class's method that
 // makes a SpringBoard object returns it wrapped (wrap).
+function wrap(x) {
+  if (!x || typeof x !== "object") return x;
+  if (x.__w) return x;
+  const w = Object.create(x);
+  w.__w = true;
+  w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
+  return w;
+}
 function cls(name) { const C = CLASSES[name]; if (!C) return null; bind(name); return C; }
 function bind(clsName) {
   const C = CLASSES[clsName];
