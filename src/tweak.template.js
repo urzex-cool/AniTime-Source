@@ -110,8 +110,11 @@ function setSprite(v, index) {
   if (!still) return;
   const image = imageFromURI(still);
   if (image) v.setImage_(image);
-  // the animation is redone for another digit only: a view that already shows this digit keeps its play
-  if (v.__sprite !== wanted) animateSprite(v, wanted);
+  // the animation is redone for another digit, and put going again if it was stopped (a view shows one still
+  // frame while it does not animate)
+  let playing = false;
+  try { playing = !!v.isAnimating(); } catch (e) {}
+  if (v.__sprite !== wanted || (!playing && !staticMode())) animateSprite(v, wanted);
 }
 
 // A sprite is given to its view in the next ticks, one GIF at a time: a UIImage out of a data: URI and its
@@ -227,6 +230,7 @@ function gifFrames(index) {
 // run loop. A UIImageView made through the bridge does not play a GIF given to -setImage: (setImage takes a
 // still), which is why the frames are handed over as animationImages and -startAnimating sends it going.
 // The frames go as a plain JS array: the bridge turns an array into an NSArray in one call.
+let animLogged = {};
 function animateSprite(v, index) {
   if (!v || staticMode()) return;
   const key = index === "colon" || index === "dot" ? index : String(index);
@@ -239,6 +243,12 @@ function animateSprite(v, index) {
     v.setAnimationDuration_(clip.duration);
     v.setAnimationRepeatCount_(0);               // 0: repeat for ever
     v.startAnimating();
+    if (!animLogged[key]) {
+      animLogged[key] = true;
+      let now = null;
+      try { now = !!v.isAnimating(); } catch (e) {}
+      log("AniTime: animation " + key + ": " + clip.frames.length + " f, " + clip.duration.toFixed(2) + " s, playing " + now);
+    }
   } catch (e) { log("AniTime: animation " + key + ": " + e); }
 }
 
@@ -284,8 +294,9 @@ function layoutClock(c) {
   if (c.timeFrame) area = c.timeFrame;
   if (area) {
     const ah = area[3];
-    // the digits take the stock time's height, keeping their 45:100 ratio (scale 1.0 is the stock clock's size)
-    const k = ah > 10 ? ah / clockHeight() : 1;
+    // the digits take the stock time's height, keeping their 45:100 ratio (scale 1.0 is the stock clock's size).
+    // A box that came out too big or too small (the anchor is a guess in that case) is kept in a sane range.
+    const k = ah > 10 ? Math.min(Math.max(ah / clockHeight(), 0.5), 2.0) : 1;
     digitH = clockHeight() * k; digitW = digitWidth() * k; colonW = colonWidth() * k; gap = gapWidth() * k;
   }
   const totalW = digitW * 4 + colonW + gap * 4;
@@ -352,26 +363,37 @@ function hideStockTime(host) {
   let any = false;
   // The frame of the stock time block (in the container's coordinates): the anchor layoutClock places the
   // digits at - the stock time sits where the clock of the lock screen is, whatever the container covers.
+  // If no view answers as the time itself, the box around everything the pass hid stands in for it.
   let timeFrame = null;
+  let box = null;                                  // [x0, y0, x1, y1] around what was hidden
+  let hidNames = [];                               // what the pass met, for the log
   function noteFrame(v, isTime) {
-    if (timeFrame) return;
-    if (!isTime) return;                           // only the time block (a glyph image), not the container around it
+    if (timeFrame || !isTime) return;              // only the time block itself, not the container around it
     let f = null;
     try { f = v.frame(); } catch (e) {}
     if (f && f[2] > 20 && f[3] > 10) timeFrame = [f[0], f[1], f[2], f[3]];
   }
+  function noteBox(f) {
+    if (!f || !(f[2] > 4) || !(f[3] > 4)) return;
+    if (!box) { box = [f[0], f[1], f[0] + f[2], f[1] + f[3]]; return; }
+    box[0] = Math.min(box[0], f[0]); box[1] = Math.min(box[1], f[1]);
+    box[2] = Math.max(box[2], f[0] + f[2]); box[3] = Math.max(box[3], f[1] + f[3]);
+  }
   // The date ("Чт 31 дек.") stays: only the stock TIME is hidden. On iOS 18+ the time is a
   // _UILegibilityLabel's glyphs (in a UIImageView), the date a UILabel possibly inside a
-  // _SBFLockScreenDateStringView. Told apart by class name.
+  // _SBFLockScreenDateStringView; iOS 27 gives the date a view of its own as well. Told apart by class name:
+  // a view of the date has "Date" in its name (and not "Time"), the time has "Time", "Clock", "UILegibility"
+  // or is an image view.
+  function className(v) { try { return String(v.class()); } catch (e) { return ""; } }
   function isDatePart(v) {
-    let name = "";
-    try { name = String(v.class()); } catch (e) {}
-    return name.indexOf("DateString") >= 0 || name === "UILabel";
+    const name = className(v);
+    if (name === "UILabel") return true;
+    return name.indexOf("Date") >= 0 && name.indexOf("Time") < 0;
   }
   function isTimePart(v) {
-    let name = "";
-    try { name = String(v.class()); } catch (e) {}
-    return name !== "UILabel" && (name.indexOf("UIImageView") >= 0 || name.indexOf("UILegibility") >= 0 || name.indexOf("Time") >= 0);
+    const name = className(v);
+    return name !== "UILabel" && (name.indexOf("UIImageView") >= 0 || name.indexOf("UILegibility") >= 0 ||
+           name.indexOf("Time") >= 0 || name.indexOf("Clock") >= 0);
   }
   function subsOf(v) {
     let list = [];
@@ -389,27 +411,69 @@ function hideStockTime(host) {
     if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
     try { v.setAlpha_(0); } catch (e) {}
     rememberHidden(v);
+    let f = null;
+    try { f = v.frame(); } catch (e) {}
     noteFrame(v, isTimePart(v));
+    noteBox(f);
+    if (hidNames.length < 8) hidNames.push(className(v) + (f ? "@" + Math.round(f[1]) + "," + Math.round(f[3]) : ""));
+  }
+  // Is there a view of the date below this one? A container that holds the date as well as the time is not
+  // hidden whole: only the branches of it that hold no date are.
+  function hasDate(v, depth) {
+    if (depth > 4 || !v) return false;
+    if (isDatePart(v)) return true;
+    const list = subsOf(v);
+    for (let i = 0; i < list.length; i++) if (hasDate(list[i], depth + 1)) return true;
+    return false;
+  }
+  function hasTime(v, depth) {
+    if (depth > 4 || !v) return false;
+    if (isTimePart(v)) return true;
+    const list = subsOf(v);
+    for (let i = 0; i < list.length; i++) if (hasTime(list[i], depth + 1)) return true;
+    return false;
   }
   function hideTextBelow(v, depth) {
     if (depth > 4) return;
     const list = subsOf(v);
     for (let i = 0; i < list.length; i++) {
       const child = list[i];
-      if (!child || !notOurs(child)) continue;
+      if (!child || !notOurs(child) || isDatePart(child)) continue;
       if (isTimePart(child) && !hiddenByPass(child)) { hide(child); any = true; }
       hideTextBelow(child, depth + 1);
     }
   }
+  function hideTime(v, depth) {
+    if (depth > 4 || !v || !notOurs(v)) return;
+    // a view of the date with no time in it stays as it is
+    if (isDatePart(v) && !hasTime(v, depth)) return;
+    // a container that also holds the date is not hidden whole: only the branch of it that is not the date
+    if (!isTimePart(v) && hasDate(v, depth)) {
+      const list = subsOf(v);
+      for (let i = 0; i < list.length; i++) hideTime(list[i], depth + 1);
+      return;
+    }
+    if (!isDatePart(v) && !hiddenByPass(v)) { hide(v); any = true; }
+    hideTextBelow(v, depth + 1);
+  }
+  // The date and everything it sits in must be visible: a pass of an earlier layout may have hidden a container
+  // the date has since been put into.
+  function showDates(v, depth) {
+    if (depth > 4 || !v) return false;
+    const list = subsOf(v);
+    let below = false;
+    for (let i = 0; i < list.length; i++) if (showDates(list[i], depth + 1)) below = true;
+    if (isDatePart(v) || below) {
+      try { v.setHidden_(false); } catch (e) {}
+      try { v.setAlpha_(1); } catch (e) {}
+      forgetHidden(v);
+      return true;
+    }
+    return false;
+  }
   try {
     const subs = subsOf(host);
-    for (let i = 0; i < subs.length; i++) {
-      if (!subs[i] || !notOurs(subs[i]) || isDatePart(subs[i])) continue;
-      if (!hiddenByPass(subs[i])) { hide(subs[i]); any = true; }
-    }
-    for (let i = 0; i < subs.length; i++) {
-      if (subs[i] && notOurs(subs[i]) && !isDatePart(subs[i])) hideTextBelow(subs[i], 1);
-    }
+    for (let i = 0; i < subs.length; i++) hideTime(subs[i], 0);
     // the date view's neighbours: the stock time can be laid out beside it instead of in it; the date stays
     let parent = null;
     try { parent = host.call("superview"); } catch (e) {}
@@ -419,12 +483,19 @@ function hideStockTime(host) {
       const v = sibs[i];
       if (!v || idOf(v) === hostId || isDatePart(v)) continue;
       if (isTimePart(v)) { if (!hiddenByPass(v)) { hide(v); any = true; } continue; }
+      if (hasDate(v, 0)) continue;
       const inner = subsOf(v);
       for (let k = 0; k < inner.length; k++) {
         if (inner[k] && notOurs(inner[k]) && isTimePart(inner[k]) && !hiddenByPass(inner[k])) { hide(inner[k]); any = true; }
       }
     }
+    showDates(host, 0);
   } catch (e) {}
+  if (!timeFrame && box) {
+    const w = box[2] - box[0], h = box[3] - box[1];
+    if (w > 20 && h > 10) timeFrame = [box[0], box[1], w, h];
+  }
+  if (any) log("AniTime: hid " + (hidNames.join(", ") || "nothing") + (timeFrame ? " | anchor " + timeFrame.map(Math.round).join(",") : " | no anchor"));
   hideStockTime.frame = timeFrame;
   return any;
 }

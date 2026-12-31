@@ -121,6 +121,7 @@ function __send(t, s, a) {
   if (s === "removeAllAnimations") { if (t) ANIMS.set(t, {}); return host(s); }
   if (s === "objectAtIndex:") return host("frame");
   if (s === "hash") return idFor(t);               // one number per object, as -[NSObject hash] gives a view
+  if (s === "isAnimating") return false;           // a fresh sprite view is not playing until -startAnimating
   if (s === "setTag:") { if (t) TAG.set(t, a[0]); return host(s); }
   if (s === "setValue:forKey:") { if (t) { const m = valuesAt(t); m[a[1]] = a[0]; VALUES.set(t, m); } return host(s); }
   if (s === "valueForKey:") { const v = valuesAt(t)[a[0]]; return v === undefined ? null : v; }

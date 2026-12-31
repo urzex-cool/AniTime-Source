@@ -1,14 +1,14 @@
 {
   "id": "com.anitime.lockscreen",
   "name": "AniTime",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "author": "AniTime 1.0.3 (Havoc) · port for jinsb",
   "section": "Lock Screen",
   "description": "The animated anime-girl clock of AniTime 1.0.3 on the lock screen of iOS 27.0 - 27.2.x: the original GIF sprites of the package (one girl per digit, the colon, the dot) drawn over the stock time. The lock screen's own date stays; only its time is hidden. The GIF frames play as the sprite view's own UIImageView animation; each sprite is decoded one step at a time, so SpringBoard's watchdog is not held up.",
   "prefs": [
     { "key": "style", "title": "Animation style", "kind": "choice", "default": "Animated", "options": ["Animated", "Static"] },
     { "key": "scale", "title": "Clock size", "kind": "slider", "default": 1.0, "min": 0.7, "max": 1.4, "step": 0.05 },
-    { "key": "yOffset", "title": "Vertical offset (pt)", "kind": "slider", "default": 0, "min": -80, "max": 80, "step": 5 },
+    { "key": "yOffset", "title": "Vertical offset (pt)", "kind": "slider", "default": 0, "min": -300, "max": 300, "step": 5 },
     { "key": "timeFormat", "title": "Time format", "kind": "choice", "default": "24-Hour", "options": ["24-Hour", "12-Hour"] },
     { "key": "", "title": "The clock is drawn where SpringBoard lays out the lock screen's date and time (SBFLockScreenDateView). Its size is a multiple of the 45 x 100 pt the original AniTime draws at; 1.0 is that size. The tweak's switch in the Tweaks tab turns it off.", "kind": "note" }
   ]
