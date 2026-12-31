@@ -537,17 +537,7 @@ def main():
             check(len(prob) == 0, "dry run: the button, the lock badge, the swipe down, Close and the switch behave"
                   + (" (" + " | ".join(prob) + ")" if prob else ""))
 
-        # without the private backdrop classes: the translucent pill is the button's background instead
-        prefs2 = dict(prefs)
-        r2 = dry_run(node, script, prefs2, dropped=["_UIBackdropView", "_UIBackdropViewSettings"])
-        if r2.returncode != 0:
-            check(False, "dry run without _UIBackdropView: " + (r2.stderr.strip().splitlines()[-1] if r2.stderr.strip() else "failed"))
-        else:
-            res2 = json.loads(r2.stdout.strip().splitlines()[-1])
-            prob2 = res2.get("problems") or []
-            check(len(prob2) == 0, "dry run without _UIBackdropView: the pill falls back to a view" + (" (" + " | ".join(prob2) + ")" if prob2 else ""))
-
-        # the two switches of the settings off: CloseAll is quieter but keeps working
+        # the switches of the settings off: CloseAll is quieter but keeps working
         prefs3 = dict(prefs); prefs3["lockNowPlaying"] = False; prefs3["hideSuggestions"] = False; prefs3["shrinkCards"] = False
         r3 = dry_run(node, script, prefs3)
         if r3.returncode != 0:

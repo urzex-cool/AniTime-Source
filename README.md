@@ -89,8 +89,12 @@ The jailbreak tweak **CloseAll 1.0.0** by ETHN (`com.nahtedetihw.closeall`, iOS 
 `src/closeall.js` + `src/closeall.json`.
 
 * **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the app
-  switcher's own view (the topmost view above a card, else `SBMainSwitcherViewController`'s view), inside a pill or
-  `_UIBackdropView` when the system still has it, so it comes and goes with the switcher.
+  switcher's own view (the topmost view above a card, else `SBMainSwitcherViewController`'s view), on a translucent
+  pill, so it comes and goes with the switcher. (The original's `_UIBackdropView` blur is left out: that private
+  class is what the newer systems build their glass with, and style 4005 there is no longer a small pill.)
+* **No `views()`.** That walk of every view of every window through the bridge holds SpringBoard's main thread for
+  seconds — opened from a tick it froze the switcher mid-animation (1.0.0). The cards are remembered from their
+  own hooks instead, and a card hook makes no call into SpringBoard at all: it only queues a step (0.12 s at most).
 * **Close.** A tap closes every app of the switcher that is not locked and is not the one playing now
   (`SBMainSwitcherControllerCoordinator -_deleteAppLayoutsMatchingBundleIdentifier:`, falling back to
   `SBMainSwitcherViewController`). When there is nothing to close the button shakes, as the original does.
