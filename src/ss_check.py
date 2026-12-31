@@ -55,16 +55,35 @@ class StandView {
   setClipsToBounds_(v) { this.clips = !!v; return this; }
   setUserInteractionEnabled_(v) { return this; }
   setText_(t) { this.text = t; return this; }
+  setRecognitionDelay_(d) { this.recogDelay = d; return this; }
+  setTimeOffset_(o) { this.timeOffset = o; return this; }
+  addTarget_action_forControlEvents_(a, b, c) { return this; }
+  setAttributedTitle_forState_(t, s) { return this; }
+  setImage_forState_(t, s) { return this; }
+  setTitle_forState_(t, s) { return this; }
+  setBackgroundImage_forState_(t, s) { return this; }
+  setTextAlignment_(a) { return this; }
+  setLineBreakMode_(a) { return this; }
+  sizeToFit() { return this; }
+  setPreferredMaxLayoutWidth_(w) { return this; }
+  invalidateIntrinsicContentSize() { return this; }
+  setNeedsDisplay() { return this; }
+  setNeedsLayout() { return this; }
+  layoutIfNeeded() { return this; }
+  setOpaque_(v) { return this; }
+  setContentMode_(v) { return this; }
+  setAlpha_(a) { this.alpha = a; return this; }
+  setTransform_(t) { this.transform = t; return this; }
   setTextAlignment_(a) { return this; }
   setTextColor_(c) { return this; }
   setFont_(f) { return this; }
   setNumberOfLines_(n) { return this; }
   setWindowLevel_(l) { this.level = l; return this; }
   layer() { if (!this._layer) this._layer = { setCornerRadius_: function (r) { this.r = r; return this; } }; return this._layer; }
-  addSubview_(v) { this.subviews.push(v); v.superviewRef = this; return this; }
+  addSubview_(v) { this.subviews.push(v); v.superviewRef = this; if (v.text) { if (!this.texts) this.texts = []; this.texts.push(v.text); } return this; }
   removeFromSuperview() {
     this.removed = true;
-    if (this.superviewRef) this.superviewRef.subviews = this.superviewRef.subviews.filter((x) => x !== this);
+    if (this.superviewRef) { this.superviewRef.subviews = this.superviewRef.subviews.filter((x) => x !== this); if (this.superviewRef.texts) this.superviewRef.texts = this.superviewRef.texts.filter((t) => t !== this.text); }
     this.superviewRef = null; return this;
   }
   isEqual_(o) { return o === this; }
@@ -73,8 +92,10 @@ class StandView {
     for (const v of this.subviews) { const d = v.find(tag); if (d) return d; }
     return null;
   }
+// a root view draws its own labels (they are not in its -subviews, as in UIKit)
   labels() {
     let out = this.text ? [this.text] : [];
+    if (this.texts) out = out.concat(this.texts);
     for (const v of this.subviews) out = out.concat(v.labels());
     return out;
   }
@@ -174,7 +195,7 @@ eq(top.frame[3], 372, "double tap resets to 50/50");
 // hold 0.5 s on the divider: the menu
 send([[0, 196, 436]]);
 drainAfter();
-ok(WINDOWS.some((w) => !w.hidden && w.text === "Swap"), "holding the divider did not open the menu");
+ok(WINDOWS.some((w) => !w.hidden && (w.texts || []).indexOf("Swap") >= 0), "holding the divider did not open the menu");
 send([[3, 196, 436]]);
 drainAfter();
 
@@ -200,7 +221,7 @@ ok(otherTop && otherTop.labels().join(" ").indexOf("com.test.other") >= 0, "the 
 // the picker: hold on the divider, Replace bottom, pick an app from the list
 const div2 = part(1397780004);
 send([[0, 196, div2.frame[1] + 10]]); drainAfter();
-ok(WINDOWS.some((w) => !w.hidden && w.text === "Replace bottom"), "menu opens on hold with Replace bottom");
+ok(WINDOWS.some((w) => !w.hidden && (w.texts || []).indexOf("Replace bottom") >= 0), "menu opens on hold with Replace bottom");
 send([[3, 196, div2.frame[1] + 10]]); drainAfter();
 
 // switch off: the split window goes away; on: a fresh window, the apps hosted again
