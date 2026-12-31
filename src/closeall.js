@@ -911,8 +911,9 @@ function tick() {
   try {
     refreshVisibility(false);
     const state = buttonScreenState();
-    // a button the script has not shown yet (its view is on the screen): the card check said "not there" -
-    // trust the screen (a card container the system snapshots may not be hit-tested to at all)
+    // the button's window is on the screen (in a window, the host not hidden) but the button is hidden or at alpha
+    // 0: the card check said "not there" (a card container the system snapshots is not hit-tested to at all) -
+    // trust the screen. (A hidden window means the switcher is gone: the button stays hidden with it.)
     if (state === "ok" && !st.buttonShown) {
       showButton();
       if (++st.shownTries <= 2) calog("button shown although the cards were not hit-tested (" + st.shownTries + ")");

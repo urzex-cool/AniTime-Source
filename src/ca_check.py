@@ -359,6 +359,8 @@ function viewWithTag(parent, tag) {
 }
 function prefsChanged() { for (const f of PREFS_FNS) f(); }
 function switchTo(on) { for (const f of SWITCHES) f(on); }
+// what the script's every(1, ...) registered: running the tick here is what the per-second timer does on the phone
+function runTicks() { for (const [t, f] of TIMERS.slice()) if (t === 1) f(); }
 """
 
 PROBE = r"""
@@ -466,15 +468,19 @@ try {
   P(!DEFAULTS["com.urzex.closeall.locks"] || DEFAULTS["com.urzex.closeall.locks"].length === 0, "resetLocks did not clear the locked apps");
   P(!viewWithTag(cardWeather, BADGE), "the cleared lock left its badge");
 
-  // ---- the switcher is closed: a card leaves the window (the window's hide comes a moment later); the tick looks
-  // and hides the button
+  // ---- the switcher is closed: its window goes hidden (that is the last thing SpringBoard does when the
+  // switcher closes); the tick, every second on the phone, sees that and hides the button
   detach(cardWeather); detach(cardMusic);
+  SCREEN.hidden = true;
   runTimers();
+  runTicks();
   P(!!button && button.hidden === true && button.alpha === 0, "the switcher closed but the button is still shown: hidden=" + (button && button.hidden) + " alpha=" + (button && button.alpha));
-  // ---- and opens again: a card comes into the window; a frame later the button is visible again
+  // ---- and opens again: the window is back on screen, a card comes into it; the tick shows the button again
+  SCREEN.hidden = false;
   sub(ROOT, cardWeather); sub(ROOT, cardMusic);
   callHook("SBFluidSwitcherItemContainer", "didMoveToWindow", wrap(cardWeather));
   runTimers();
+  runTicks();
   P(!!button && button.hidden === false && button.alpha === 1, "the switcher opened again but the button did not come back: hidden=" + (button && button.hidden) + " alpha=" + (button && button.alpha));
 
   // ---- nothing in the stand-in was asked a selector it does not know (a typo would end up here)
