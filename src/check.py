@@ -87,16 +87,14 @@ function host(cls, subs, superview) {
 function __send(t, s, a) {
   const want = arity_of(s);
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
-  // t is the object the message went to. The messages the log (and the reflections of the script) name
-  // their receiver in answer with the receiver's own class, a view's size or a string's text.
-  const me = t || null;
-  const cls = me ? () => String(me.__cls || "?") : () => "?";
+  // the receiver of the message (t): what the log and the script's reading of the view tree (class, a
+  // label's string) say of it is its own class name, not a stand-in for the answer
+  const cls = () => (t && t.__cls ? String(t.__cls) : "?");
   if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if (/^setHidden[:_]$/.test(s) && a[0]) HIDDEN.seen.push(cls() + " hidden");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
-  // the plain answers the script's reading of a view tree needs: a subview list, a class name, a frame.
-  // The hooks may get a stand-in anywhere, but hideStockTime's walk sees a list and names, not stand-ins
+  // the plain answers the script's reading of a view tree needs: a subview list, a class name, a frame
   if (s === "class") return cls();
   if (s === "subviews") return [];
   if (s === "superview") return null;
@@ -123,17 +121,19 @@ function __log(s) { LINES.push(String(s)); }
 # subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string view. It must
 # hide all five of those (hidden + alpha 0 each) and not look at anything else. Run after the hooks.
 HIDE_PROBE = r"""
-IMAGES.set = 0;
-const glyphLabel = host("_UILegibilityLabel", [], host("SBFLegibilityView"));
-const timeImage = host("UIImageView", [glyphLabel], host("UIView"));
-const dateLabel = host("UILabel", [], host("_SBFLockScreenDateStringView"));
-const dateString = host("_SBFLockScreenDateStringView", [dateLabel], host("SBFLockScreenDateView"));
-const container = host("UIView", [timeImage], host("SBFLockScreenDateView"));
-const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
-const before = HIDDEN.seen.length;
-hideStockTime(dateView);
-const changed = HIDDEN.seen.length - before;
-if (changed !== 10) throw new Error("hideStockTime made " + changed + " changes, expected 10 (hidden + alpha 0: the container, its time image and glyph label, the date label and its string view)");
+let probeProblems = [];
+try {
+  const glyphLabel = host("_UILegibilityLabel", [], host("SBFLegibilityView"));
+  const timeImage = host("UIImageView", [glyphLabel], host("UIView"));
+  const dateLabel = host("UILabel", [], host("_SBFLockScreenDateStringView"));
+  const dateString = host("_SBFLockScreenDateStringView", [dateLabel], host("SBFLockScreenDateView"));
+  const container = host("UIView", [timeImage], host("SBFLockScreenDateView"));
+  const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
+  const before = HIDDEN.seen.length;
+  hideStockTime(dateView);
+  const changed = HIDDEN.seen.length - before;
+  if (changed !== 10) probeProblems.push("hideStockTime made " + changed + " changes, expected 10 (hidden + alpha 0: the container, its time image and glyph label, the date label and its string view)");
+} catch (e) { probeProblems.push(String(e)); }
 """
 
 def dry_run(node, script, prefs, probe=None):
@@ -145,7 +145,7 @@ if (HOOKS.length < 3) throw new Error("no hooks were registered");
 for (const [c, s, f] of HOOKS) { f(host(c), (...a) => host("orig")); }
 for (const [t, f] of TIMERS) f();
 """ + (probe or "") + r"""
-process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, hidden: HIDDEN.seen.length, lines: LINES}) + "\n");
+process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
 """
     tmp = os.path.join(ROOT, "src", ".dryrun.js")
     open(tmp, "w", encoding="utf-8").write(code)
@@ -253,7 +253,12 @@ def main():
                 check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
             check(res.get("hidden", 0) > 0, "dry run: %d alpha/hidden change(s) hid the stock date and time" % res.get("hidden", 0))
             rp = dry_run(node, runnable, base, HIDE_PROBE)
-            check(rp.returncode == 0, "dry run: the stock date and time beside and inside the date view are hidden" + ("" if rp.returncode == 0 else " (" + (rp.stderr.strip().splitlines()[-1] if rp.stderr.strip() else "failed") + ")"))
+            if rp.returncode != 0:
+                check(False, "dry run: the hide probe crashed (" + (rp.stderr.strip().splitlines()[-1] if rp.stderr.strip() else "failed") + ")")
+            else:
+                rres = json.loads(rp.stdout.strip().splitlines()[-1])
+                prob = rres.get("problems") or []
+                check(len(prob) == 0, "dry run: the stock date and time beside and inside the date view are hidden" + (" (" + " | ".join(prob) + ")" if prob else ""))
         for style in ("Static", "Animated"):
             prefs2 = dict(base); prefs2.update({"style": style, "scale": 1.3, "yOffset": -20, "timeFormat": "12-Hour"})
             r = dry_run(node, runnable, prefs2)
