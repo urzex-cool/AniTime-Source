@@ -301,7 +301,7 @@ def main():
         try: os.remove(tmp)
         except OSError: pass
         if r.returncode != 0:
-            check(False, "dry run: " + (" / ".join(l.strip() for l in r.stderr.strip().splitlines()[:4]) if r.stderr.strip() else "failed"))
+            check(False, "dry run: " + (" / ".join(l.strip() for l in r.stderr.strip().splitlines()[:8]) if r.stderr.strip() else "failed"))
         else:
             res = json.loads(r.stdout.strip().splitlines()[-1])
             problems = res.get("problems") or []
