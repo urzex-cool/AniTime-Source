@@ -633,11 +633,11 @@ hook("SBFLockScreenDateViewController", "viewDidLayoutSubviews", (self, orig) =>
 
 // ---------------------------------------------------------------- the minute timer
 // A clock whose minute changed is updated; the GIFs in the sprite views animate by themselves while the lock
-// screen is up. Static mode: the digit views are not swapped again at the minute either.
+// screen is up. Static mode: the digits change, the sprites are not animated (updateClock decides).
 every(1, () => {
   for (let i = 0; i < clocks.length; i++) {
     const c = clocks[i];
-    try { if (c.running && c.view && c.view.call("window") && !staticMode()) updateClock(c, true); } catch (e) { log("AniTime tick: " + e); }
+    try { if (c.running && c.view && c.view.call("window")) updateClock(c, true); } catch (e) { log("AniTime tick: " + e); }
   }
 });
 
