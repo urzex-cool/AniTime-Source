@@ -28,6 +28,8 @@
 // showBadge, showDots, roundCorners, cornerRadius, preview.
 
 const images = {};                               // theme image name -> base64 (AppIcon@3x.png, AppIconMask@2x.png, ...)
+const themeIcons = {};                           // bundle id -> base64 of its icon (IconBundles/<id>-large.png of a .deb)
+const themeBundles = {};                         // "bundle id/name" -> base64 (Bundles/<id>/<name>.png of a .deb)
 let active = true, loading = false, themeName = "", themeLog = "";
 const slots = {};                                // SBIconView hash -> { target, was, image } - what the theme put there
 const corners = {};                              // SBIconView hash -> { layer, was, mask, radius } - corners put there
@@ -259,26 +261,48 @@ function inflate(src, start) {
 }
 
 // a tar: 512-byte headers, name at 0..100, size in octal at 124..136, type at 156, data after; the entries that
-// are a SnowBoard image (<name>.theme/*.png, or the image names at the top) are kept under their file name
+// a tar: 512-byte headers; the entries a SnowBoard / Anemone theme has are sorted into what they replace:
+//   IconBundles/<bundle id>-large.png (or @3x / @2x / .png)  -> an app's icon, by its bundle id
+//   Bundles/<bundle id>/<name>.png                           -> an image of a bundle (Settings and its frameworks)
+//   the image names at the top (AppIcon@3x.png, Dock@3x.png, ...) -> the general images
+// GNU long names ('L') and PAX headers ('x', path=) are honoured, as tar makes them for long paths.
 function imagesFromTar(tar) {
-  const out = {};
-  let p = 0, n = 0;
+  const images = {}, icons = {}, bundles = {};
+  let p = 0, n = 0, longName = null;
   while (p + 512 <= tar.length) {
     const name = latin1(tar, p, p + 100).replace(/\0.*$/, "");
     if (!name) break;
     const size = parseInt(latin1(tar, p + 124, p + 136).trim() || "0", 8) || 0;
     const type = tar[p + 156];
     const prefix = latin1(tar, p + 345, p + 500).replace(/\0.*$/, "");
-    const full = (prefix ? prefix + "/" + name : name);
+    let full = (prefix ? prefix + "/" + name : name);
     p += 512;
-    if ((type === 0 || type === 48 || type === 0x4c) && size > 0 && size < 8 * 1024 * 1024) {
-      const base = full.split("/").pop();
-      if (THEME_IMAGE.test(base) && IMAGE_NAME.test(base) && !out[base]) { out[base] = base64OfBytes(tar, p, Math.min(tar.length, p + size)); n++; }
+    if (type === 0x4c) {                                // 'L': the name of the next entry, in the data
+      longName = latin1(tar, p, p + size).replace(/\0.*$/, "");
+    } else if (type === 0x78 || type === 0x67) {        // 'x' / 'g': PAX attributes, path=
+      const t = latin1(tar, p, p + size), m = /(?:^|\n)\d+ path=([^\n]+)\n/.exec(t); if (m) longName = m[1];
+    } else if (type === 0 || type === 48) {
+      if (longName) full = longName;
+      const base = full.split("/").pop(), dir = full.replace(/^\.\//, "");
+      if (IMAGE_NAME.test(base) && size > 0 && size < 8 * 1024 * 1024) {
+        const b64 = base64OfBytes(tar, p, Math.min(tar.length, p + size));
+        if (/IconBundles\//i.test(dir)) {
+          const id = base.replace(/@\dx\.png$/i, "").replace(/-large(?:@\dx)?\.png$/i, "").replace(/\.png$/i, "");
+          // a -large / @3x image wins over a @2x / plain one of the same id
+          if (id && (!icons[id] || /-large|@3x/i.test(base))) { icons[id] = b64; n++; }
+        } else if (/\/Bundles\/[^\/]+\//i.test(dir)) {
+          const m = /\/Bundles\/([^\/]+)\/(.+)$/i.exec(dir);
+          if (m) { const key = m[1] + "/" + base.replace(/@\dx\.png$/i, ".png"); if (!bundles[key]) { bundles[key] = b64; n++; } }
+        } else if (THEME_IMAGE.test(base) && !images[base]) {
+          images[base] = b64; n++;
+        }
+      }
     }
+    if (type !== 0x4c && type !== 0x78 && type !== 0x67) longName = null;
     p += Math.ceil(size / 512) * 512;
   }
-  log("SnowBoard: .deb: " + n + " image(s)");
-  return out;
+  log("SnowBoard: .deb: " + n + " image(s): " + Object.keys(icons).length + " app icon(s), " + Object.keys(bundles).length + " bundle image(s)");
+  return { images: images, icons: icons, bundles: bundles };
 }
 
 // ---------------------------------------------------------------- xz / LZMA2 (data.tar.xz), in plain JavaScript
@@ -484,11 +508,16 @@ function loadTheme() {
 function loadFromDeb(debURL) {
   try {
     const got = readDebImages();
-    if (!got || !Object.keys(got).length) { log("SnowBoard: .deb: no theme images in it"); return; }
-    for (const k in got) images[k] = got[k];
+    if (!got) { log("SnowBoard: .deb: no theme in it"); return; }
+    const g = got.images || {}, ic = got.icons || {}, bu = got.bundles || {};
+    const total = Object.keys(g).length + Object.keys(ic).length + Object.keys(bu).length;
+    if (!total) { log("SnowBoard: .deb: no theme images in it"); return; }
+    for (const k in g) images[k] = g[k];
+    for (const k in ic) themeIcons[k] = ic[k];       // IconBundles/<bundle id>-large.png: an app's icon by id
+    for (const k in bu) themeBundles[k] = bu[k];
     themeName = (debURL.split("/").filter(Boolean).pop() || "theme.deb").replace(/\.[^.]+$/, "") || "theme.deb";
-    themeLog = Object.keys(got).length + " image(s) from .deb";
-    log("SnowBoard: theme " + themeName + ": " + Object.keys(got).length + " image(s) from the .deb");
+    themeLog = total + " image(s) from .deb";
+    log("SnowBoard: theme " + themeName + ": " + total + " image(s) from the .deb");
     applyAll(true); renderPreview();
   } catch (e) { log("SnowBoard: .deb: " + e); }
 }
@@ -559,8 +588,22 @@ function isFolderView(iconView) {
   try { const n = classOf(iconView.call("icon")); if (n) return n.indexOf("Folder") >= 0; } catch (e) {}
   return classOf(iconView).indexOf("Folder") >= 0;
 }
+// the bundle id of the app an SBIconView shows (SBLeafIcon's -leafIdentifier; SBIcon's -bundleIdentifier /
+// -applicationBundleID in newer systems; -identifier as a last try)
+function iconIdOf(iconView) {
+  try {
+    const icon = iconView.call("icon");
+    if (icon) for (const sel of ["leafIdentifier", "bundleIdentifier", "applicationBundleID", "identifier"]) {
+      try { if (hasMethod(icon, sel)) { const v = icon.call(sel); if (v) return String(v); } } catch (e) {}
+    }
+  } catch (e) {}
+  return "";
+}
 function themeImageFor(iconView) {
   if (isFolderView(iconView)) return themeImage("FolderIcon@3x.png") || themeImage("FolderIcon@2x.png") || themeImage("AppIcon@3x.png");
+  // a real SnowBoard theme puts each app's icon in IconBundles/<bundle id>-large.png: that one first
+  const id = iconIdOf(iconView);
+  if (id && themeIcons[id]) return themeIcons[id];
   return themeImage("AppIcon@3x.png") || themeImage("AppIcon@2x.png");
 }
 
