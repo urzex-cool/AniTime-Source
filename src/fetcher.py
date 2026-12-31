@@ -18,8 +18,11 @@ GIFS = os.path.join(HERE, "gifs")
 SPRITES = {str(i): i for i in range(10)}
 SPRITES.update({"colon": "colon", "dot": "dot"})
 
-A6 = "https://raw.githubusercontent.com/physmathdev/AniTime6/main/layout/Library/Application%20Support/AniTime6/animated/%s.gif"
-LS = "https://raw.githubusercontent.com/hidoxd/free-anitime-ios-18.5/main/Resources/%s.gif"
+A6 = "https://raw.githubusercontent.com/physmathdev/AniTime6/main/layout/Library/Application%20Support/AniTime6/animated/"
+LS = "https://raw.githubusercontent.com/hidoxd/free-anitime-ios-18.5/main/Resources/"
+
+def sprite_url(name):
+    return A6 + name + ".gif", LS + name + ".gif"
 
 def fetch(url, path):
     if os.path.exists(path) and os.path.getsize(path) > 0: return True
@@ -49,7 +52,8 @@ def main():
     sprites = {}
     for name, file in SPRITES.items():
         gif = os.path.join(GIFS, name + ".gif")
-        ok = fetch(A6 % file, gif) or fetch(LS % file, gif)
+        a6, ls = sprite_url(file)
+        ok = fetch(a6, gif) or fetch(ls, gif)
         if not ok: sys.exit("fetcher: sprite %s could not be fetched" % name)
         st = still(gif, os.path.join(GIFS, name + "_still.gif"))
         entry = {"gifs": uri(gif)}

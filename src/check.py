@@ -35,6 +35,7 @@ function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? 
 # a stand-in for SpringBoard: an object whose every message works and returns another stand-in
 STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
+const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
 function host(cls) {
   const fn = function () { return host("r"); };
   return new Proxy(fn, {
