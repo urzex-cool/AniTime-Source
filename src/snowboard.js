@@ -651,37 +651,49 @@ function applyNamed(clsName, imageNames) {
 }
 
 // ---------------------------------------------------------------- the icons' corners
-// Every SBIconView is a view of a rounded square: its icon image view sits inside it. The radius the user asks
-// for is put on the icon image view's layer (cornerRadius + masksToBounds) and, if the view has a class mask
-// (SBIconMaskImageView, the shape of the icon), on that too - so the parts of an icon image that reach past the
-// rounded square are cut away. The values the views had are kept, to put them back when the setting is 0 or the
-// tweak is switched off. SBIconView itself is left alone (its layer also carries the selection, the badge and the
-// press-scale animation).
+// Every SBIconView is a view of a rounded square: its icon image view sits inside it, and on iOS 18+ a mask view
+// (SBIconMaskImageView, the shape of the icon) is laid over it. The radius the user asks for goes on the layers of
+// both (cornerRadius + masksToBounds), so the parts of an icon image that reach past the rounded square are cut
+// and the mask takes the same shape. The values the views had are kept, to put them back when the setting is 0 or
+// the tweak is switched off. SBIconView itself is left alone (its layer also carries the selection, the badge and
+// the press-scale animation).
 function cornersFor(iconView) {
   let key = "";
   try { key = String(iconView.call("hash")); } catch (e) {}
   if (!key) return null;
   return key;
 }
+// the layers of an icon view whose shape can be set: the image's (its contents are the icon) and any mask view's
+function cornerTargets(iconView) {
+  const out = [];
+  const iv = iconImageLayerOf(iconView);
+  if (iv) out.push(iv);
+  for (const s of subviewsOf(iconView)) if (classOf(s).indexOf("Mask") >= 0) out.push(s);
+  return out;
+}
 function applyCorners(iconView) {
   const radius = cornerRadius();
   const key = cornersFor(iconView); if (!key) return;
-  const iv = iconImageLayerOf(iconView); if (!iv) return;
+  const targets = cornerTargets(iconView); if (!targets.length) return;
   let c = corners[key];
-  if (!c) {
-    const layer = iv.layer();
-    c = corners[key] = { layer: layer, was: null, radius: 0, iv: iv };
-    try { c.was = { corner: Number(layer.call("cornerRadius")) || 0, masks: !!layer.call("masksToBounds") }; } catch (e) { c.was = { corner: 0, masks: false }; }
-  }
+  if (!c) c = corners[key] = { layers: [], radius: -1, set: {} };
   if (c.radius === radius) return;
   try {
-    if (radius <= 0) {
-      // back to what the view had
-      c.layer.call("setCornerRadius:", c.was.corner);
-      c.layer.call("setMasksToBounds:", c.was.masks);
-    } else {
-      c.layer.call("setCornerRadius:", radius);
-      c.layer.call("setMasksToBounds:", true);
+    for (const t of targets) {
+      const layer = t.layer();
+      const id = String(t.call("hash"));
+      if (!c.set[id]) {
+        let prev = { corner: 0, masks: false };
+        try { prev = { corner: Number(layer.call("cornerRadius")) || 0, masks: !!layer.call("masksToBounds") }; } catch (e) {}
+        c.set[id] = { layer: layer, corner: prev.corner, masks: prev.masks };
+      }
+      if (radius <= 0) {
+        layer.call("setCornerRadius:", c.set[id].corner);
+        layer.call("setMasksToBounds:", c.set[id].masks);
+      } else {
+        layer.call("setCornerRadius:", radius);
+        layer.call("setMasksToBounds:", true);
+      }
     }
     c.radius = radius;
   } catch (e) { log("SnowBoard: corner: " + e); }
@@ -702,7 +714,10 @@ function iconImageLayerOf(iconView) {
 function restoreCorners() {
   for (const k in corners) {
     const c = corners[k];
-    if (c && c.layer && c.was) { try { c.layer.call("setCornerRadius:", c.was.corner); c.layer.call("setMasksToBounds:", c.was.masks); } catch (e) {} }
+    if (c && c.set) for (const id in c.set) {
+      const s = c.set[id];
+      try { s.layer.call("setCornerRadius:", s.corner); s.layer.call("setMasksToBounds:", s.masks); } catch (e) {}
+    }
     delete corners[k];
   }
 }
@@ -788,6 +803,13 @@ function renderPreview() {
       root.addSubview_(tile);
       n++;
     }
+    // a theme of IconBundles (a .deb): its first app icons are the tiles
+    if (n === 0) for (const id of Object.keys(themeIcons).slice(0, 6)) {
+      const tile = makeTile(id.split(".").pop(), themeIcons[id]);
+      tile.setFrame_([14 + (n % 2) * 122, 40 + Math.floor(n / 2) * 100, 120, 100]);
+      root.addSubview_(tile);
+      n++;
+    }
     if (n === 0) root.addSubview_(makeLabel("no images in the theme", 14, 60, 240, 22, 13));
     preview = w;
   } catch (e) { log("SnowBoard: preview: " + e); }
@@ -810,6 +832,7 @@ every(2, () => { if (active && !queued) schedule(); });
 let appliedReload = prefStr("reload");
 onPrefs(() => {
   if (prefStr("reload") !== appliedReload) { appliedReload = prefStr("reload"); loadTheme(); }
+  if (!prefBool("roundCorners")) restoreCorners();     // the switch went off: the icon layers back as they were
   schedule(); renderPreview();
 });
 onSwitch(state => {
