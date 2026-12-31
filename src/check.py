@@ -88,9 +88,14 @@ function __send(t, s, a) {
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
   // t is the object the message went to; its own class is what the log records
   const cls = () => (t && t.__cls ? String(t.__cls) : "?");
-  // a view remembers that the script hid it: -hidden then answers true, as on a view in SpringBoard
-  if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push([cls(), "alpha"]);
-  if (/^setHidden[:_]$/.test(s) && a[0]) { HIDDEN.seen.push([cls(), "hidden"]); if (t) HIDE_HID.set(t, true); }
+  // a view remembers that the script hid it: -hidden then answers true, as on a view in SpringBoard.
+  // The log records what was sent to what: "Class hidden" and "Class alpha" - the same view is named
+  // by its class in both, one change per message
+  if (/^setHidden[:_]$/.test(s) && a[0]) {
+    HIDDEN.seen.push(cls() + " hidden");
+    if (t) HIDE_HID.set(t, true);
+  }
+  if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
   // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
@@ -124,9 +129,9 @@ function __log(s) { LINES.push(String(s)); }
 # a look at the script's own hideStockTime against views laid out the way iOS 18+ lays out the lock screen:
 # the date view (-SBFLockScreenDateView) holds a container, the container holds the time's image view, whose
 # subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string view. It must
-# hide all five of those and not look at anything else. Run after the hooks.
-# A view is hidden with one setHidden:true AND, as the real one reports hidden == true afterwards, the
-# second message of hideOne - setAlpha:0 - goes through as well; the stand-in has to keep that state.
+# hide all five of those - hidden and alpha 0 - and nothing else. Run after the hooks.
+# A view is hidden with setHidden:true and then setAlpha:0: the second message is sent only when the view
+# does not report hidden() == true yet, so the stand-in has to keep that state as a real view does.
 HIDE_PROBE = r"""
 let probeProblems = [];
 try {
@@ -139,11 +144,16 @@ try {
   const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
   hideStockTime(dateView);
   const made = HIDDEN.seen.slice(seenBefore);
-  const names = made.map(function (e) { return e[0]; }).sort();
-  const want = ["UILabel", "UIImageView", "UIView", "_SBFLockScreenDateStringView", "_UILegibilityLabel"].sort();
-  const asks = made.filter(function (e) { return e[1] === "alpha"; }).length;
-  if (made.length !== 5 || asks !== 5 || names.join(",") !== want.join(",")) {
-    probeProblems.push("hideStockTime hid " + made.length + " view(s) [" + made.map(function (e) { return e[0] + ":" + e[1]; }).join(", ") + "], expected hidden + alpha 0 of " + want.join(", "));
+  const classes = ["UILabel", "UIImageView", "UIView", "_SBFLockScreenDateStringView", "_UILegibilityLabel"];
+  const missing = [];
+  for (const c of classes) {
+    const hid = made.indexOf(c + " hidden") >= 0;
+    const dim = made.indexOf(c + " alpha") >= 0;
+    if (!hid || !dim) missing.push(c + (hid ? "" : " (not hidden)") + (dim ? "" : " (alpha not 0)"));
+  }
+  const stranger = made.filter(function (m) { return classes.indexOf(m.replace(/ (hidden|alpha)$/, "")) < 0; });
+  if (missing.length || stranger.length) {
+    probeProblems.push("hideStockTime: " + (missing.length ? "missing " + missing.join(", ") : "all hidden") + (stranger.length ? "; also " + stranger.join(", ") : ""));
   }
 } catch (e) { probeProblems.push(String(e)); }
 """
