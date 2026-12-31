@@ -16,19 +16,22 @@
 //   SBFLockScreenDateViewController -viewDidLayoutSubviews
 //                          the same container on iOS 18+, whose layout is done by its view controller.
 //
-// What lasts in SpringBoard: a clock this script made is a view of a class that is a new class every run of
-// jinsb (Bridge.m, "twin" classes). When jinsb is restarted (respring), the old clock stays in SpringBoard and
-// nothing in the script can see it any more - the new run's script works on its own objects, and a message to
-// the old view answers as if it were a plain view. So the old clock is found by its tag: a view with that tag
-// that is not one of this run's clocks has its layer's animations removed (removeAllAnimations is a plain
-// CALayer message, which reaches a layer of another run) and is hidden.
+// What lasts in SpringBoard: a clock this script made is a plain UIView of SpringBoard with a tag of ours, and
+// it outlives the jinsb run that made it: after a respring the old clock is still in the lock screen's view tree
+// while the new run works on its own references. So before anything else the old ones are found by that tag
+// (a view with it that is not one of this run's clocks), their layers' animations removed and the view hidden.
+//
+// jinsb wraps a SpringBoard object in a new JS object every time it crosses the bridge (Script.m, obj_to_js), so
+// two references to one view are never ===. Views are told apart by idOf(): the object's hash, which is one
+// number for one view, and a proxy keeps its object alive for as long as the script holds it. Without that the
+// script made a new clock on every layout - the "doubled clocks" - and hid its own clocks as if they were another
+// run's.
 //
 // The sprites are animated by UIImageView itself (animationImages, animationDuration, startAnimating): UIKit
 // plays the GIF frames on the main run loop. While a view is not animating it shows the still first frame.
 //
 // Nothing is stored on SpringBoard's own views with setValue:forKey: - a key that is not a property of the
-// view raises NSUnknownKeyException inside SpringBoard, which looks like a reboot. What the script knows about
-// a view it keeps here, in JavaScript.
+// view is no good there. What the script knows about a view it keeps here, in JavaScript.
 //
 // Settings (package.json "prefs"): style, scale, yOffset, timeFormat. The tweak's switch in the Tweaks tab
 // turns it off and puts the stock clock back.
@@ -117,12 +120,12 @@ function setSprite(v, index) {
 // like a reboot, the tweak never seen. Each step handles one job, 30 ms apart.
 function queueSprite(v, index) {
   if (!v) return;
-  v.__pending = index;                          // the digit this view is waiting for (setSprite marks __sprite)
+  const id = idOf(v);
   let found = false;
   for (let i = 0; i < spriteJobs.length; i++) {
-    if (spriteJobs[i].v === v) { spriteJobs[i].index = index; found = true; break; }
+    if (spriteJobs[i].id === id) { spriteJobs[i].index = index; spriteJobs[i].v = v; found = true; break; }
   }
-  if (!found) spriteJobs.push({ v: v, index: index });
+  if (!found) spriteJobs.push({ id: id, v: v, index: index });
   if (!spriteTimer) spriteTimer = after(0.03, pumpSprites);
 }
 function pumpSprites() {
@@ -173,7 +176,8 @@ function makeClock(host) {
   if (colon) view.addSubview_(colon);
   host.addSubview_(view);
   return {
-    host: host, view: view, slots: slots, colon: colon, lastTime: null, running: false, size: null,
+    host: host, view: view, hostId: idOf(host), viewId: idOf(view),
+    slots: slots, colon: colon, lastTime: null, running: false, size: null,
     stockHidden: false,                          // the stock clock was hidden
     timeFrame: null, laidOutTo: null,            // the stock time block's frame: where the digits go (layoutClock)
     passesQueued: false,                         // the closing passes (old clocks, stock time) are on their way
@@ -222,6 +226,7 @@ function gifFrames(index) {
 // The sprite plays as the UIImageView's own animation (animationImages): UIKit steps the frames on the main
 // run loop. A UIImageView made through the bridge does not play a GIF given to -setImage: (setImage takes a
 // still), which is why the frames are handed over as animationImages and -startAnimating sends it going.
+// The frames go as a plain JS array: the bridge turns an array into an NSArray in one call.
 function animateSprite(v, index) {
   if (!v || staticMode()) return;
   const key = index === "colon" || index === "dot" ? index : String(index);
@@ -230,12 +235,7 @@ function animateSprite(v, index) {
     const clip = gifFrames(key);
     if (!clip || !clip.frames || clip.frames.length < 2) return;
     try { v.stopAnimating(); } catch (e) {}
-    let list = null;
-    try {
-      list = cls("NSMutableArray").call("array");
-      if (list) for (let i = 0; i < clip.frames.length; i++) list.call("addObject:", clip.frames[i]);
-    } catch (e) { list = null; }
-    v.setAnimationImages_(list || clip.frames);
+    v.setAnimationImages_(clip.frames);
     v.setAnimationDuration_(clip.duration);
     v.setAnimationRepeatCount_(0);               // 0: repeat for ever
     v.startAnimating();
@@ -309,8 +309,25 @@ function layoutClock(c) {
 }
 
 // ---------------------------------------------------------------- the lock screen date view
+// jinsb hands a SpringBoard object to the script as a new wrapper every time it crosses the bridge
+// (Script.m's obj_to_js makes a new JSBox), so two references to one view are never ===, and a list of views
+// cannot be searched for with indexOf. The object's hash is the same for both and the proxy keeps the object
+// it stands for alive, so this number is an identity that lasts: one view, one id.
+let nextViewId = 0;
+let viewIds = new Map();                         // hash -> a small number of our own
+function idOf(v) {
+  if (!v) return 0;
+  let h = 0;
+  try { h = Number(v.hash()) || 0; } catch (e) { return 0; }
+  if (!h) return 0;
+  let id = viewIds.get(h);
+  if (!id) { if (viewIds.size > 4096) viewIds.clear(); id = ++nextViewId; viewIds.set(h, id); }
+  return id;
+}
 function clockIndexFor(host) {
-  for (let i = 0; i < clocks.length; i++) if (clocks[i].host === host) return i;
+  const id = idOf(host);
+  if (!id) return -1;
+  for (let i = 0; i < clocks.length; i++) if (clocks[i].hostId === id) return i;
   return -1;
 }
 
@@ -321,15 +338,15 @@ function clockIndexFor(host) {
 // because the date can sit a level down, or beside the date view rather than in it.
 function classOf(v) { try { return String(v.class()); } catch (e) { return "?"; } }
 
-// Which views the "hide the stock time" pass hid. Kept in the script, not on the views: setValue:forKey: with
-// a key a SpringBoard view does not have raises NSUnknownKeyException, and that takes SpringBoard down.
-// Only what is in this list may be shown again (unhideStockTime).
-let hiddenByPassViews = [];
-function hiddenByPass(v) { return hiddenByPassViews.indexOf(v) >= 0; }
-function rememberHidden(v) { if (hiddenByPassViews.indexOf(v) < 0) hiddenByPassViews.push(v); }
+// Which views the "hide the stock time" pass hid, by their id (see idOf). Kept in the script, not on the views:
+// setValue:forKey: with a key a SpringBoard view does not have raises NSUnknownKeyException. Only what is in
+// this list may be shown again (unhideStockTime).
+let hiddenByPassIds = [];
+function hiddenByPass(v) { return hiddenByPassIds.indexOf(idOf(v)) >= 0; }
+function rememberHidden(v) { const id = idOf(v); if (id && hiddenByPassIds.indexOf(id) < 0) hiddenByPassIds.push(id); }
 function forgetHidden(v) {
-  const i = hiddenByPassViews.indexOf(v);
-  if (i >= 0) hiddenByPassViews.splice(i, 1);
+  const i = hiddenByPassIds.indexOf(idOf(v));
+  if (i >= 0) hiddenByPassIds.splice(i, 1);
 }
 function hideStockTime(host) {
   let any = false;
@@ -397,9 +414,10 @@ function hideStockTime(host) {
     let parent = null;
     try { parent = host.call("superview"); } catch (e) {}
     const sibs = parent ? subsOf(parent) : [];
+    const hostId = idOf(host);
     for (let i = 0; i < sibs.length; i++) {
       const v = sibs[i];
-      if (!v || v === host || isDatePart(v)) continue;
+      if (!v || idOf(v) === hostId || isDatePart(v)) continue;
       if (isTimePart(v)) { if (!hiddenByPass(v)) { hide(v); any = true; } continue; }
       const inner = subsOf(v);
       for (let k = 0; k < inner.length; k++) {
@@ -436,9 +454,10 @@ function unhideStockTime(host) {
     let parent = null;
     try { parent = host.call("superview"); } catch (e) {}
     const sibs = parent ? (function () { try { return parent.subviews() || []; } catch (e) { return []; } })() : [];
+    const hostId = idOf(host);
     for (let i = 0; i < sibs.length; i++) {
       const v = sibs[i];
-      if (!v || v === host) continue;
+      if (!v || idOf(v) === hostId) continue;
       if (hiddenByPass(v)) show(v);
       const inner = (function () { try { return v.subviews() || []; } catch (e) { return []; } })();
       for (let k = 0; k < inner.length; k++) if (inner[k] && hiddenByPass(inner[k])) show(inner[k]);
@@ -460,21 +479,24 @@ function stripAnimations(v, depth) {
   for (let i = 0; i < inner.length; i++) stripAnimations(inner[i], depth + 1);
 }
 function isOursView(v) { try { return v.tag() === CLOCK_TAG; } catch (e) { return false; } }
-// Is this view one of the clocks this run made? They are held in `clocks`, so no mark on the view is needed.
-function isThisRunsClock(v) {
-  for (let i = 0; i < clocks.length; i++) if (clocks[i] && clocks[i].view === v) return true;
+// Is this view one of the clocks this run made? They are held in `clocks` (by the id of their view), so no mark
+// on the view itself is needed.
+function isThisRunsClock(id) {
+  for (let i = 0; i < clocks.length; i++) if (clocks[i] && clocks[i].viewId === id) return true;
   return false;
 }
 function hideForeign(host, own) {
   let found = 0;
+  const ownId = own ? idOf(own) : 0;
   function sweep(container) {
     const subs = (function () { try { return container.subviews() || []; } catch (e) { return []; } })();
     for (let i = 0; i < subs.length; i++) {
       const v = subs[i];
       if (!v || !isOursView(v)) continue;
-      if (own && v === own) continue;
-      // a clock of an earlier run of jinsb: not one of this run's (it is in `clocks`), so it goes
-      if (isThisRunsClock(v)) continue;
+      const id = idOf(v);
+      if (ownId && id === ownId) continue;
+      // a clock of an earlier run of jinsb (or a second one): not one of this run's (it is in `clocks`), so it goes
+      if (isThisRunsClock(id)) continue;
       stripAnimations(v, 0);
       try { v.setHidden_(true); } catch (e) {}
       found++;
@@ -486,7 +508,8 @@ function hideForeign(host, own) {
   try { parent = host.call("superview"); } catch (e) {}
   if (parent) {
     const sibs = (function () { try { return parent.subviews() || []; } catch (e) { return []; } })();
-    for (let i = 0; i < sibs.length; i++) if (sibs[i] && sibs[i] !== host) sweep(sibs[i]);
+    const hostId = idOf(host);
+    for (let i = 0; i < sibs.length; i++) if (sibs[i] && idOf(sibs[i]) !== hostId) sweep(sibs[i]);
   }
   if (found) log("AniTime: hid " + found + " clock view(s) of an earlier run");
   return found;
@@ -498,6 +521,13 @@ function clockFor(host) {
     const c = makeClock(host);
     if (!c) return null;
     clocks.push(c);
+    hiddenByPassIds.length = 0;                  // a new lock screen: what the last pass hid is gone with it
+    // a lock screen that comes and goes makes a clock each time: only the last few are kept, and a view that is
+    // no longer wanted is taken out of its container (its proxy holds it, so the message reaches it)
+    while (clocks.length > 4) {
+      const old = clocks.shift();
+      try { if (old && old.view) old.view.call("removeFromSuperview"); } catch (e) {}
+    }
     i = clocks.length - 1;
     log("AniTime: clock made on " + host.class() + " (" + clocks.length + " in all)");
     // what the date view holds and what stands beside it, by class: the log says which views the tweak
@@ -506,7 +536,8 @@ function clockFor(host) {
     try { const subs = host.subviews() || []; for (let k = 0; k < subs.length; k++) names.push(classOf(subs[k])); } catch (e) {}
     let par = null; try { par = host.call("superview"); } catch (e) {}
     const snames = [];
-    try { const ss = par ? (par.subviews() || []) : []; for (let k = 0; k < ss.length; k++) if (ss[k] !== host) snames.push(classOf(ss[k])); } catch (e) {}
+    const hostId = idOf(host);
+    try { const ss = par ? (par.subviews() || []) : []; for (let k = 0; k < ss.length; k++) if (idOf(ss[k]) !== hostId) snames.push(classOf(ss[k])); } catch (e) {}
     log("AniTime: in the date view " + (names.join(", ") || "nothing") + " | beside it on " + classOf(par) + ": " + (snames.join(", ") || "nothing"));
   }
   const c = clocks[i];
@@ -543,15 +574,13 @@ function hideStock(host) {
 // then the stock time, then the sprites (pumpSprites) - four steps instead of one.
 function onLayout(host) {
   if (!host) return;
-  const before = clocks.length;
   clockFor(host);
-  if (clocks.length > before || (clockIndexFor(host) >= 0 && !clocks[clockIndexFor(host)].passesQueued)) {
-    const c = clocks[clockIndexFor(host)];
-    if (c) {
-      c.passesQueued = true;
-      after(0.01, () => { try { undoLitter(host); } catch (e) { log("AniTime: old clocks: " + e); } });
-      after(0.02, () => { try { hideStock(host); } catch (e) { log("AniTime: stock time: " + e); } });
-    }
+  const i = clockIndexFor(host);
+  const c = i >= 0 ? clocks[i] : null;
+  if (c && !c.passesQueued) {
+    c.passesQueued = true;
+    after(0.01, () => { try { undoLitter(host); } catch (e) { log("AniTime: old clocks: " + e); } });
+    after(0.02, () => { try { hideStock(host); } catch (e) { log("AniTime: stock time: " + e); } });
   }
 }
 

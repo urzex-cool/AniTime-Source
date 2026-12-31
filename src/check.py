@@ -120,6 +120,7 @@ function __send(t, s, a) {
   if (s === "startAnimating") ANIMATED.started++;
   if (s === "removeAllAnimations") { if (t) ANIMS.set(t, {}); return host(s); }
   if (s === "objectAtIndex:") return host("frame");
+  if (s === "hash") return idFor(t);               // one number per object, as -[NSObject hash] gives a view
   if (s === "setTag:") { if (t) TAG.set(t, a[0]); return host(s); }
   if (s === "setValue:forKey:") { if (t) { const m = valuesAt(t); m[a[1]] = a[0]; VALUES.set(t, m); } return host(s); }
   if (s === "valueForKey:") { const v = valuesAt(t)[a[0]]; return v === undefined ? null : v; }
@@ -150,6 +151,10 @@ function __send(t, s, a) {
   return host(s);
 }
 const TAG = new Map(), VALUES = new Map(), ANIMS = new Map(), FRAMES = new Map();   // per-object state: tags, values, animations, frames
+// One number per stand-in object, as -[NSObject hash] is a view's identity in SpringBoard: the script tells two
+// references to one view apart by it, because jinsb gives a new JS wrapper on every crossing.
+const IDS = new WeakMap(); let nextId = 0;
+function idFor(o) { if (!o) return 0; let i = IDS.get(o); if (!i) { i = ++nextId; IDS.set(o, i); } return i; }
 const valuesAt = (o) => (VALUES.get(o) || {});
 const animsAt = (o) => (ANIMS.get(o) || {});
 const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData", "NSMutableArray", "CAKeyframeAnimation", "CAMediaTimingFunction"];
@@ -210,7 +215,7 @@ try {
   foreignDigit.layer().addAnimation_forKey_(host("a"), "colon");
   const our = host("UIView", [], host("SBFLockScreenDateView"));
   our.setTag_(4242421);
-  clocks.push({ view: our });                    // this run's clock: kept in the script, no mark on the view
+  clocks.push({ view: our, viewId: idOf(our) });  // this run's clock: kept in the script, no mark on the view
   const host2 = host("SBFLockScreenDateView", [foreign, our], host("SBFLockScreenDateView"));
   HIDDEN.seen.length = 0;
   hideForeign(host2, null);
