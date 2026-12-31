@@ -10,9 +10,12 @@ ROOT = os.path.dirname(HERE)
 MARK = "@@PAYLOAD@@"
 
 def main():
-    sprites_path = os.path.join(ROOT, "gifs", "sprites.json")
+    # fetcher.py writes gifs/sprites.json next to itself (src/gifs); the old layout had it in the root
+    sprites_path = os.path.join(HERE, "gifs", "sprites.json")
     if not os.path.exists(sprites_path):
-        sys.exit("make_payload: gifs/sprites.json is missing - build it from gifs/montage.jpg (README.md)")
+        sprites_path = os.path.join(ROOT, "gifs", "sprites.json")
+    if not os.path.exists(sprites_path):
+        sys.exit("make_payload: gifs/sprites.json is missing - run src/fetcher.py (README.md)")
     sprites = json.load(open(sprites_path, encoding="utf-8"))
     names = [str(i) for i in range(10)] + ["colon", "dot"]
     for k in names:
