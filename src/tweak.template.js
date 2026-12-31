@@ -295,8 +295,9 @@ function hideStockTime(host) {
   // The frame of the stock time block (in the container's coordinates): the anchor layoutClock places the
   // digits at - the stock time sits where the clock of the lock screen is, whatever the container covers.
   let timeFrame = null;
-  function noteFrame(v) {
+  function noteFrame(v, isTime) {
     if (timeFrame) return;
+    if (!isTime) return;                           // only the time block (a glyph image), not the container around it
     let f = null;
     try { f = v.frame(); } catch (e) {}
     if (f && f[2] > 20 && f[3] > 10) timeFrame = [f[0], f[1], f[2], f[3]];
@@ -330,7 +331,7 @@ function hideStockTime(host) {
     if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
     try { v.setAlpha_(0); } catch (e) {}
     setValue(v, STOCK_HIDDEN_KEY, true);
-    noteFrame(v);
+    noteFrame(v, isTimePart(v));
   }
   function hideTextBelow(v, depth) {
     if (depth > 4) return;
@@ -428,7 +429,9 @@ function hideForeign(host, own) {
       const v = subs[i];
       if (!v || !isOursView(v)) continue;
       if (own && v === own) continue;
-      // a second clock of this run (another date view's) or an earlier run's: animation gone, hidden
+      // a clock of an earlier run of jinsb: its class belongs to that run, so it has no mark of this
+      // one (AliveKey) - a clock this run made carries it and stays
+      if (valueOf(v, AliveKey)) continue;
       stripAnimations(v, 0);
       try { v.setHidden_(true); } catch (e) {}
       found++;
