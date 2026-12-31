@@ -60,6 +60,8 @@ function __send(t, s, a) { return host(s); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
 function __after(t, f, rep) { TIMERS.push([t, f, rep]); return () => {}; }
+// after(0, fn) is what the script defers its work to: the dry run runs it when the timer runs, through
+// the same TIMERS list - the ones with t === 0 are the deferred steps.
 function __pref(k) { return Object.prototype.hasOwnProperty.call(PREFS, k) ? PREFS[k] : undefined; }
 function __onPrefs(f) {}
 function __onSwitch(f) {}

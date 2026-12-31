@@ -32,11 +32,19 @@ function loadSprites() {
 // A UIImage in SpringBoard from a data: URI of a GIF: the base64 bytes are the argument of
 // +[UIImage imageWithData:], which takes NSData - a JavaScript string is copied into the target as a UTF-8
 // string and the UTF-8 of base64 text is the same base64 text, which NSData takes as its base64 encoding.
+// Each sprite is made once and kept: a UIImage per digit, not one per minute.
+let imageCache = {};
 function imageFromURI(uri) {
   if (!uri) return null;
-  const i = uri.indexOf(",");
-  const body = i < 0 ? uri : uri.slice(i + 1);
-  try { return cls("UIImage").call("imageWithData:", [body]); } catch (e) { log("AniTime: image: " + e); return null; }
+  if (imageCache[uri] !== undefined) return imageCache[uri];
+  let image = null;
+  try {
+    const i = uri.indexOf(",");
+    const body = i < 0 ? uri : uri.slice(i + 1);
+    image = cls("UIImage").call("imageWithData:", [body]);
+  } catch (e) { log("AniTime: image: " + e); }
+  imageCache[uri] = image;
+  return image;
 }
 
 // ---------------------------------------------------------------- settings
@@ -124,13 +132,10 @@ function makeClock(host) {
   const colon = makeSpriteView("colon");
   if (colon) view.addSubview_(colon);
   host.addSubview_(view);
-  // if jinsb goes away (killed, or SpringBoard respawned), SpringBoard's own clock comes back: nothing dead
-  // stays on screen keeping a stale time
-  try {
-    const all = [view, dateLabel, colon].concat(slots);
-    for (let i = 0; i < all.length; i++) if (all[i]) whenGone(all[i], "setHidden:", 1);
-  } catch (e) {}
-  return { host: host, view: view, dateLabel: dateLabel, slots: slots, colon: colon, dateFormatter: null, lastTime: null, lastDate: null, running: false };
+  // if jinsb goes away (killed, or SpringBoard respawned), SpringBoard's own clock comes back: one message,
+  // on the container view - nothing dead stays on screen keeping a stale time
+  try { whenGone(view, "setHidden:", 1); } catch (e) {}
+  return { host: host, view: view, dateLabel: dateLabel, slots: slots, colon: colon, dateFormatter: null, lastTime: null, lastDate: null, running: false, size: null, stockHidden: false };
 }
 
 // The date in the language of the device, as "Пятница, 30 декабря" (first letter in capitals, as AniTime did).
@@ -255,38 +260,65 @@ function clockFor(host) {
     log("AniTime: clock made on " + host.class() + " (" + clocks.length + " in all)");
   }
   const c = clocks[i];
-  try { c.view.setFrame_(host.bounds()); c.view.setHidden_(false); } catch (e) {}
+  // the container is laid out again and again: only a change of its size costs a pass over our views
+  let size = null;
+  try { const b = host.bounds(); size = b[2] + "x" + b[3]; } catch (e) {}
+  const resized = size !== null && size !== c.size;
+  if (resized) { c.size = size; try { c.view.setFrame_(host.bounds()); } catch (e) {} }
+  if (c.view.hidden) { try { c.view.setHidden_(false); } catch (e) {} }
   if (!c.running) { c.running = true; c.lastTime = null; c.lastDate = null; }
-  hideStockTime(host);
-  layoutClock(c);
-  updateClock(c, false);
+  if (!c.stockHidden) c.stockHidden = hideStockTime(host);
+  if (resized) layoutClock(c);
+  if (resized || c.lastTime === null) updateClock(c, false);
   return c;
 }
 function onLayout(host) { if (host) clockFor(host); }
 
 // ---------------------------------------------------------------- hooks
+// A hook runs on SpringBoard's main thread while it is inside its own -layoutSubviews, and every message the
+// hook sends is a round trip into SpringBoard. So the hook does one small thing and returns: the work happens
+// in the step queued with after(0), when SpringBoard is done laying out. (Making twelve UIImages out of the
+// GIFs and building a view tree inside the hook held the main thread long enough for the watchdog to kill
+// SpringBoard, which looks like a reboot; 2026-12-30.)
+let pending = null;                              // the date view to look after, while its step waits in the queue
+let stepQueued = false;
+function schedule(host) {
+  if (host) pending = host;
+  if (stepQueued) return;
+  stepQueued = true;
+  after(0, step);
+}
+function step() {
+  stepQueued = false;
+  const host = pending;
+  pending = null;
+  if (!host) return;
+  try {
+    let inWindow = false;
+    try { inWindow = !!host.call("window", []); } catch (e) {}
+    if (!inWindow) {
+      const i = clockIndexFor(host);
+      if (i >= 0) clocks[i].running = false;
+      return;
+    }
+    onLayout(host);
+  } catch (e) { log("AniTime step: " + e); }
+}
+
 hook("SBFLockScreenDateView", "layoutSubviews", (self, orig) => {
   orig();
-  try {
-    onLayout(self);
-    const i = clockIndexFor(self);
-    if (i >= 0) { clocks[i].view.setFrame_(self.bounds()); layoutClock(clocks[i]); }
-    hideStockTime(self);
-  } catch (e) { log("AniTime layoutSubviews: " + e); }
+  schedule(self);
 });
 
 hook("SBFLockScreenDateView", "didMoveToWindow", (self, orig) => {
   orig();
-  try {
-    if (self.call("window", [])) onLayout(self);
-    else { const i = clockIndexFor(self); if (i >= 0) clocks[i].running = false; }
-  } catch (e) { log("AniTime didMoveToWindow: " + e); }
+  schedule(self);                                // the step looks at the window itself
 });
 
 // iOS 18 and later: the container is laid out by its view controller.
 hook("SBFLockScreenDateViewController", "viewDidLayoutSubviews", (self, orig) => {
   orig();
-  try { onLayout(self.call("view", [])); } catch (e) { log("AniTime viewDidLayoutSubviews: " + e); }
+  after(0, () => { try { schedule(self.call("view", [])); } catch (e) { log("AniTime viewDidLayoutSubviews: " + e); } });
 });
 
 // ---------------------------------------------------------------- the minute timer
@@ -309,6 +341,7 @@ function applyAll() {
       for (let i = 0; i < 4; i++) setSprite(c.slots[i], i);
       setSprite(c.colon, "colon");
       c.lastTime = null; c.lastDate = null;
+      c.stockHidden = false;                     // let hideStockTime look again
       layoutClock(c);
       updateClock(c, false);
     } catch (e) { log("AniTime apply: " + e); }
