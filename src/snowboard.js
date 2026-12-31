@@ -297,8 +297,8 @@ function xzDecompress(src) {
     let p = 12;                                      // 6 bytes of magic + 2 of flags + 4 of CRC32
     while (p < src.length) {
       if (src[p] === 0) break;                       // the index: the end of the blocks
-      const hs = readVarint(src, p); if (!hs) return null;
-      const headerSize = hs.value, headerStart = p + hs.bytes;    // the size counts itself too: the header ends at p + value
+      // the block header size is one byte: (the byte + 1) * 4 - it includes itself and the CRC32 at its end
+      const headerSize = (src[p] + 1) * 4, headerStart = p + 1;
       // block header: flags (a filter count - 1 in the low two bits), filters, padding, CRC32 (4 bytes)
       const flags = src[headerStart]; const nf = (flags & 0x03) + 1;
       let hp = headerStart + 1, dictProp = 0;
@@ -308,7 +308,7 @@ function xzDecompress(src) {
         if (id.value === 0x21 && ps.value === 1) dictProp = src[hp];
         hp += ps.value;
       }
-      p = p + headerSize;                            // the compressed data starts after the header (its size value, the CRC in it)
+      p = p + headerSize;                            // the compressed data starts after the header (with its CRC in it)
       const r = lzma2Decode(src, p, dictProp);
       if (!r) { log("SnowBoard: xz: block could not be decoded"); return null; }
       out.push(r.out); outLen += r.out.length;
