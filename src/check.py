@@ -37,6 +37,8 @@ STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
 const HOSTS = [];                                // the stand-in objects, so a probe can hand the script real views
 const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
+// how many times a view was given its frames and sent playing (the GIF animation of a sprite)
+const ANIMATED = { set: 0, started: 0 };
 // the hidden changes the script made, as [class, which] where which is "hidden" or "alpha" (it must hide the stock date)
 const HIDDEN = { seen: [] };
 // the objects of the view tree a probe builds: each host keeps its subviews and superview in these maps,
@@ -58,7 +60,9 @@ const ARITY = {
   "setImage:": 1, "setHidden:": 1, "setAlpha:": 1, "setFrame:": 1, "setTag:": 1, "addSubview:": 1,
   "setValues:": 1, "setDuration:": 1, "setRepeatCount:": 1, "setRemovedOnCompletion:": 1,
   "setCalculationMode:": 1, "setKeyTimes:": 1, "setTimingFunction:": 1, "removeAnimationForKey:": 1,
-  "addAnimation:forKey:": 2,
+  "addAnimation:forKey:": 2, "removeAllAnimations": 0, "count": 0, "objectAtIndex:": 1, "array": 0,
+  "addObject:": 1, "setAnimationImages:": 1, "setAnimationDuration:": 1, "setAnimationRepeatCount:": 1,
+  "startAnimating": 0, "stopAnimating": 0,
   "setBackgroundColor:": 1, "setOpaque:": 1, "setUserInteractionEnabled:": 1, "setClipsToBounds:": 1,
   "setTextAlignment:": 1, "setTextColor:": 1, "setFont:": 1, "setAdjustsFontSizeToFitWidth:": 1,
   "setMinimumScaleFactor:": 1, "setNumberOfLines:": 1, "setText:": 1, "setAutoresizingMask:": 1,
@@ -112,6 +116,10 @@ function __send(t, s, a) {
   if (s === "setHidden:" && a[0]) { HIDDEN.seen.push(cls() + " hidden"); if (t) HIDE_HID.set(t, true); }
   if (s === "setAlpha:" && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
   if (s === "setImage:" && a[0]) IMAGES.set++;
+  if (s === "setAnimationImages:" && a[0]) ANIMATED.set++;
+  if (s === "startAnimating") ANIMATED.started++;
+  if (s === "removeAllAnimations") { if (t) ANIMS.set(t, {}); return host(s); }
+  if (s === "objectAtIndex:") return host("frame");
   if (s === "setTag:") { if (t) TAG.set(t, a[0]); return host(s); }
   if (s === "setValue:forKey:") { if (t) { const m = valuesAt(t); m[a[1]] = a[0]; VALUES.set(t, m); } return host(s); }
   if (s === "valueForKey:") { const v = valuesAt(t)[a[0]]; return v === undefined ? null : v; }
@@ -144,7 +152,7 @@ function __send(t, s, a) {
 const TAG = new Map(), VALUES = new Map(), ANIMS = new Map(), FRAMES = new Map();   // per-object state: tags, values, animations, frames
 const valuesAt = (o) => (VALUES.get(o) || {});
 const animsAt = (o) => (ANIMS.get(o) || {});
-const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData", "CAKeyframeAnimation", "CAMediaTimingFunction"];
+const KNOWN = ["UIView", "UILabel", "UIImageView", "UIImage", "UIColor", "UIFont", "NSDateFormatter", "NSDate", "NSLocale", "NSData", "NSMutableArray", "CAKeyframeAnimation", "CAMediaTimingFunction"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
@@ -192,7 +200,8 @@ try {
   // the time block's frame is remembered (layoutClock anchors the digits there, not at the centre of the screen)
   const tf = hideStockTime.frame;
   if (!tf || Math.abs(tf[1] - 120) > 1 || Math.abs(tf[3] - 92) > 1) probeProblems.push("hideStockTime.frame: expected the time block 120..212, got " + JSON.stringify(tf));
-  // a clock of an earlier run (a foreign view with our tag and no mark of this run): its animations gone, it hidden
+  // a clock of an earlier run (a view with our tag that is not one of this run's clocks): its layers stop
+  // animating and it is hidden; a clock this run made stays
   const foreignDigit = host("UIImageView", [], null);
   const foreign = host("UIView", [foreignDigit], host("SBFLockScreenDateView"));
   SUPER.set(foreignDigit, foreign);              // the digit is a subview of the clock view, as it is on the phone
@@ -200,16 +209,17 @@ try {
   foreignDigit.layer().addAnimation_forKey_(host("a"), "0");
   foreignDigit.layer().addAnimation_forKey_(host("a"), "colon");
   const our = host("UIView", [], host("SBFLockScreenDateView"));
-  our.setValue_forKey_(true, "__anitimeAlive");
+  our.setTag_(4242421);
+  clocks.push({ view: our });                    // this run's clock: kept in the script, no mark on the view
   const host2 = host("SBFLockScreenDateView", [foreign, our], host("SBFLockScreenDateView"));
   HIDDEN.seen.length = 0;
-  hideForeign(host2, our);
+  hideForeign(host2, null);
   const stillThere = (ANIMS.get(foreignDigit) || {});
-  if (stillThere["0"] || stillThere["colon"]) probeProblems.push("hideForeign: an animation of the earlier run's clock stayed: " + JSON.stringify(Object.keys(stillThere)));
+  if (Object.keys(stillThere).length) probeProblems.push("hideForeign: the earlier run's clock still animates: " + JSON.stringify(Object.keys(stillThere)));
   if (HIDDEN.seen.indexOf("UIView hidden") < 0) probeProblems.push("hideForeign: the earlier run's clock was not hidden | log: " + JSON.stringify(HIDDEN.seen));
   // this run's own clock, found again on a second look: it must not be hidden
   HIDDEN.seen.length = 0;
-  hideForeign(host("SBFLockScreenDateView", [our], host("SBFLockScreenDateView")), our);
+  hideForeign(host("SBFLockScreenDateView", [our], host("SBFLockScreenDateView")), null);
   if (HIDDEN.seen.length) probeProblems.push("hideForeign hid this run's own clock: " + JSON.stringify(HIDDEN.seen));
 } catch (e) { probeProblems.push(String(e)); }
 """
@@ -229,7 +239,7 @@ for (let pass = 0; pass < 64; pass++) {
   for (const [t, f] of run) f();
 }
 """ + (probe or "") + r"""
-process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
+process.stdout.write(JSON.stringify({hooks: HOOKS.map(h => h[0] + " -" + h[1]), timers: TIMERS.length, images: IMAGES.set, animated: ANIMATED.set, started: ANIMATED.started, hidden: HIDDEN.seen.length, problems: (typeof probeProblems !== "undefined" ? probeProblems : []), lines: LINES}) + "\n");
 """
     tmp = os.path.join(ROOT, "src", ".dryrun.js")
     open(tmp, "w", encoding="utf-8").write(code)
@@ -335,6 +345,9 @@ def main():
             # the date label showed, the digits stayed empty because no sprite image was ever made)
             if not is_template:
                 check(res.get("images", 0) > 0, "dry run: %d sprite image(s) were put into the views" % res.get("images", 0))
+                # and each sprite view was given its frames and set playing (the animation is the UIImageView's own)
+                check(res.get("animated", 0) > 0 and res.get("started", 0) > 0,
+                      "dry run: %d sprite animation(s) were set and %d started" % (res.get("animated", 0), res.get("started", 0)))
             # the hide of the stock date is the probe's line below: the bare hooks get stand-ins for every
             # subview, and what they hide is counted there on a real-looking view tree
             rp = dry_run(node, runnable, base, HIDE_PROBE)

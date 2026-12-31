@@ -19,21 +19,21 @@
 // What lasts in SpringBoard: a clock this script made is a view of a class that is a new class every run of
 // jinsb (Bridge.m, "twin" classes). When jinsb is restarted (respring), the old clock stays in SpringBoard and
 // nothing in the script can see it any more - the new run's script works on its own objects, and a message to
-// the old view answers as if it were a plain view. So the old clock is found by its tag and its view marked
-// with this run's key, and switched off without a single message to it: the animations of its layers are
-// removed by their NAMES (removeAnimationForKey: is understood by the layer, a plain object of SpringBoard)
-// and the view hidden. If one slips by, a further look at the date view does the same.
+// the old view answers as if it were a plain view. So the old clock is found by its tag: a view with that tag
+// that is not one of this run's clocks has its layer's animations removed (removeAllAnimations is a plain
+// CALayer message, which reaches a layer of another run) and is hidden.
 //
-// The sprites animate with a CAKeyframeAnimation each - the render server plays the GIF frames, so the digits
-// move even when jinsb is not on screen, and SpringBoard's watchdog never waits for the script.
+// The sprites are animated by UIImageView itself (animationImages, animationDuration, startAnimating): UIKit
+// plays the GIF frames on the main run loop. While a view is not animating it shows the still first frame.
+//
+// Nothing is stored on SpringBoard's own views with setValue:forKey: - a key that is not a property of the
+// view raises NSUnknownKeyException inside SpringBoard, which looks like a reboot. What the script knows about
+// a view it keeps here, in JavaScript.
 //
 // Settings (package.json "prefs"): style, scale, yOffset, timeFormat. The tweak's switch in the Tweaks tab
 // turns it off and puts the stock clock back.
 
 const CLOCK_TAG = 4242421;                      // a tag of our own, to find the clock view again
-const AliveKey = "__anitimeAlive";              // the script's own mark on its views: a view without it is another run's
-const STOCK_HIDDEN_KEY = "anitimeHidden";       // a view the pass hid (its tag is not ours: it is what unhideStockTime shows again)
-const ANIM_KEYS = ["0", "1", "2", "3", "colon"]; // the animation keys of the clock's layers (fixed names: stripAnimations needs no message to our views)
 
 // The sprites: the original GIFs of the AniTime package as the two ports carry them (AniTime6, LSClock),
 // as data: URIs. src/make_payload.py puts them in place of the PAYLOAD marker in the next line: gifs["0"]..["9"],
@@ -88,8 +88,8 @@ function use24h() { return String(pref("timeFormat") || "24-Hour") === "24-Hour"
 // ---------------------------------------------------------------- the clock
 // clocks: one entry for each lock screen date view seen. Its view holds four digit image views and the
 // colon, placed in the container's own coordinates - no screen coordinates anywhere, so a rotation, a second
-// display or another device need no case of its own. The GIF frames of each digit play as a
-// CAKeyframeAnimation on the view's layer (animateSprite), driven by the render server.
+// display or another device need no case of its own. The GIF frames of each digit play as the view's own
+// UIImageView animation (animateSprite).
 let clocks = [];
 // What the clock still has to be given, a sprite at a time (see pumpSprites): decoding a GIF costs SpringBoard's
 // main thread, and ten of them in one step is what the watchdog kills SpringBoard for.
@@ -101,9 +101,8 @@ function setSprite(v, index) {
   // digit: the GIF of that girl; colon: colon.gif; "dot": dot.gif (not placed, the package has it)
   const wanted = index === "colon" || index === "dot" ? index : String(index);
   const all = loadSprites();
-  // the UIImageView always shows a STILL frame: an animated GIF given to -setImage: has its own timer inside
-  // UIKit, which rewrites the layer's contents while our CAKeyframeAnimation plays over it - the two fight and
-  // the digit flickers. The frames are the animation's alone (animateSprite).
+  // the view shows a STILL frame between animations (and in Static mode); the frames themselves are handed to
+  // the UIImageView as animationImages (animateSprite)
   const still = all["static"][wanted];
   if (!still) return;
   const image = imageFromURI(still);
@@ -173,8 +172,6 @@ function makeClock(host) {
   const colon = makeSpriteView("colon");
   if (colon) view.addSubview_(colon);
   host.addSubview_(view);
-  // the mark of the run that made this view: a view of another run is left alone and hidden (see hideForeign)
-  try { view.setValue_forKey_(true, AliveKey); } catch (e) {}
   return {
     host: host, view: view, slots: slots, colon: colon, lastTime: null, running: false, size: null,
     stockHidden: false,                          // the stock clock was hidden
@@ -183,10 +180,22 @@ function makeClock(host) {
   };
 }
 
-// The GIF frames of a sprite as a CAKeyframeAnimation on its layer, driven by SpringBoard's render server:
-// UIImageView's own GIF playback does not run for a view made through the bridge (the digits stood still),
-// and the render server keeps the frames moving while jinsb is not on screen.
+// The frames of a GIF sprite: an animated UIImage holds them (UIImage.images) and its loop time (UIImage.duration).
+// A JS array or an NSArray comes back from the bridge; both are read here.
 let frameCache = {};
+function framesOf(arr) {
+  const out = [];
+  if (!arr) return out;
+  try {
+    const n = Number(arr.length);
+    if (isFinite(n) && n > 0) { for (let i = 0; i < n; i++) out.push(arr[i]); return out; }
+  } catch (e) {}
+  try {
+    const n = Number(arr.count());
+    if (isFinite(n) && n > 0) { for (let i = 0; i < n; i++) out.push(arr.objectAtIndex_(i)); }
+  } catch (e) {}
+  return out;
+}
 function gifFrames(index) {
   if (frameCache[index] !== undefined) return frameCache[index];
   let result = null;
@@ -195,42 +204,41 @@ function gifFrames(index) {
     if (gif) {
       const source = cls("UIImage").call("imageWithData:", dataFromBase64(gif.slice(gif.indexOf(",") + 1)));
       if (source) {
-        const duration = Number(source.call("duration")) || 0;
-        let arr = [];
-        try { arr = source.call("images") || []; } catch (e) { arr = []; }
-        if (arr && arr.length > 1 && duration > 0) {
-          const frames = [];
-          for (let i = 0; i < arr.length; i++) frames.push(arr[i]);
-          result = { frames: frames, duration: duration };
-        }
-        log("AniTime: sprite " + index + ": " + (arr ? arr.length : 0) + " frame(s), " + duration.toFixed(2) + " s a loop");
+        let duration = 0;
+        try { duration = Number(source.call("duration")) || 0; } catch (e) {}
+        let arr = null;
+        try { arr = source.call("images"); } catch (e) {}
+        const frames = framesOf(arr);
+        // a GIF whose loop time did not come through: 50 ms a frame, the usual GIF step
+        if (!(duration > 0) && frames.length > 1) duration = frames.length * 0.05;
+        if (frames.length > 1 && duration > 0) result = { frames: frames, duration: duration };
+        log("AniTime: sprite " + index + ": " + frames.length + " frame(s), " + duration.toFixed(2) + " s a loop");
       }
     }
   } catch (e) { log("AniTime: frames " + index + ": " + e); }
   frameCache[index] = result;
   return result;
 }
+// The sprite plays as the UIImageView's own animation (animationImages): UIKit steps the frames on the main
+// run loop. A UIImageView made through the bridge does not play a GIF given to -setImage: (setImage takes a
+// still), which is why the frames are handed over as animationImages and -startAnimating sends it going.
 function animateSprite(v, index) {
   if (!v || staticMode()) return;
   const key = index === "colon" || index === "dot" ? index : String(index);
   v.__sprite = key;                              // the digit this view shows: the animation is only redone when it changes
   try {
-    const frames = gifFrames(key);
-    if (!frames) return;
-    const animation = cls("CAKeyframeAnimation").call("animationWithKeyPath:", "contents");
-    if (!animation) return;
-    animation.setValues_(frames.frames);
-    animation.setDuration_(frames.duration);
-    animation.setRepeatCount_(1e9);
-    animation.setRemovedOnCompletion_(false);
-    animation.setCalculationMode_("discrete");
-    animation.setTimingFunction_(cls("CAMediaTimingFunction").call("functionWithName:", "linear"));
-    const times = [];
-    for (let i = 0; i < frames.frames.length; i++) times.push(i / frames.frames.length);
-    animation.setKeyTimes_(times);
-    const layer = v.layer();
-    layer.removeAnimationForKey_(key);
-    layer.addAnimation_forKey_(animation, key);
+    const clip = gifFrames(key);
+    if (!clip || !clip.frames || clip.frames.length < 2) return;
+    try { v.stopAnimating(); } catch (e) {}
+    let list = null;
+    try {
+      list = cls("NSMutableArray").call("array");
+      if (list) for (let i = 0; i < clip.frames.length; i++) list.call("addObject:", clip.frames[i]);
+    } catch (e) { list = null; }
+    v.setAnimationImages_(list || clip.frames);
+    v.setAnimationDuration_(clip.duration);
+    v.setAnimationRepeatCount_(0);               // 0: repeat for ever
+    v.startAnimating();
   } catch (e) { log("AniTime: animation " + key + ": " + e); }
 }
 
@@ -313,13 +321,15 @@ function clockIndexFor(host) {
 // because the date can sit a level down, or beside the date view rather than in it.
 function classOf(v) { try { return String(v.class()); } catch (e) { return "?"; } }
 
-// Was a view hidden by the "hide stock" pass rather than by the switch of the tweak? The pass keeps the value
-// STOCK_HIDDEN_KEY = true on each view it hid; only those the tweak may show again (unhideStockTime).
-function valueOf(v, key) { let r = null; try { r = v.call("valueForKey:", key); } catch (e) {} return r; }
-function setValue(v, key, value) { try { v.call("setValue:forKey:", value, key); } catch (e) {} }
-function hiddenByPass(v) {
-  const mark = valueOf(v, STOCK_HIDDEN_KEY);
-  return mark !== null && mark !== undefined && mark !== false;
+// Which views the "hide the stock time" pass hid. Kept in the script, not on the views: setValue:forKey: with
+// a key a SpringBoard view does not have raises NSUnknownKeyException, and that takes SpringBoard down.
+// Only what is in this list may be shown again (unhideStockTime).
+let hiddenByPassViews = [];
+function hiddenByPass(v) { return hiddenByPassViews.indexOf(v) >= 0; }
+function rememberHidden(v) { if (hiddenByPassViews.indexOf(v) < 0) hiddenByPassViews.push(v); }
+function forgetHidden(v) {
+  const i = hiddenByPassViews.indexOf(v);
+  if (i >= 0) hiddenByPassViews.splice(i, 1);
 }
 function hideStockTime(host) {
   let any = false;
@@ -361,7 +371,7 @@ function hideStockTime(host) {
     try { hidden = !!v.hidden(); } catch (e) {}
     if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
     try { v.setAlpha_(0); } catch (e) {}
-    setValue(v, STOCK_HIDDEN_KEY, true);
+    rememberHidden(v);
     noteFrame(v, isTimePart(v));
   }
   function hideTextBelow(v, depth) {
@@ -402,7 +412,7 @@ function hideStockTime(host) {
 }
 // The tweak is off: the stock clock comes back (only what the pass hid), the clock view disappears.
 function unhideStockTime(host) {
-  function show(v) { try { v.setHidden_(false); } catch (e) {} try { v.setAlpha_(1); } catch (e) {} }
+  function show(v) { try { v.setHidden_(false); } catch (e) {} try { v.setAlpha_(1); } catch (e) {} forgetHidden(v); }
   function walk(v, depth) {
     if (depth > 4) return;
     const list = (function () { try { return v.subviews() || []; } catch (e) { return []; } })();
@@ -438,20 +448,23 @@ function unhideStockTime(host) {
 
 // A clock view left by an earlier run of jinsb: its class belongs to that run (a twin class: a new one is made
 // for every run of the app), and a message to the view itself does not arrive (Hook.m answers with the class
-// above: 0). What still answers is graphic: the layer holds animations by NAME, and the render server removes
-// an animation that is removed by its key. So: the view with our tag that is not this run's (has no mark of
-// ours), its layers' animations removed (each by its name), and the view hidden - an empty, hidden view.
-// The name keys this script uses are fixed: the digits "0".."3", "colon", "dot".
+// above: 0). What still answers is the view's layer: removeAllAnimations is a plain CALayer message, so the
+// layers of that clock stop playing (its digits were UIImageView animations), and the view is hidden.
 function stripAnimations(v, depth) {
   if (depth > 2 || !v) return;
   try {
     const l = v.layer();
-    for (let i = 0; i < ANIM_KEYS.length; i++) { try { l.removeAnimationForKey_(ANIM_KEYS[i]); } catch (e) {} }
+    try { l.call("removeAllAnimations"); } catch (e) {}
   } catch (e) {}
   const inner = (function () { try { return v.subviews() || []; } catch (e) { return []; } })();
   for (let i = 0; i < inner.length; i++) stripAnimations(inner[i], depth + 1);
 }
 function isOursView(v) { try { return v.tag() === CLOCK_TAG; } catch (e) { return false; } }
+// Is this view one of the clocks this run made? They are held in `clocks`, so no mark on the view is needed.
+function isThisRunsClock(v) {
+  for (let i = 0; i < clocks.length; i++) if (clocks[i] && clocks[i].view === v) return true;
+  return false;
+}
 function hideForeign(host, own) {
   let found = 0;
   function sweep(container) {
@@ -460,9 +473,8 @@ function hideForeign(host, own) {
       const v = subs[i];
       if (!v || !isOursView(v)) continue;
       if (own && v === own) continue;
-      // a clock of an earlier run of jinsb: its class belongs to that run, so it has no mark of this
-      // one (AliveKey) - a clock this run made carries it and stays
-      if (valueOf(v, AliveKey)) continue;
+      // a clock of an earlier run of jinsb: not one of this run's (it is in `clocks`), so it goes
+      if (isThisRunsClock(v)) continue;
       stripAnimations(v, 0);
       try { v.setHidden_(true); } catch (e) {}
       found++;
@@ -503,7 +515,9 @@ function clockFor(host) {
   try { const b = host.bounds(); size = b[2] + "x" + b[3]; } catch (e) {}
   const resized = size !== null && size !== c.size;
   if (resized) { c.size = size; try { c.view.setFrame_(host.bounds()); } catch (e) {} }
-  if (c.view.hidden) { try { c.view.setHidden_(false); } catch (e) {} }
+  let isHidden = false;
+  try { isHidden = !!c.view.hidden(); } catch (e) {}
+  if (isHidden) { try { c.view.setHidden_(false); } catch (e) {} }
   if (!c.running) { c.running = true; c.lastTime = null; }
   if (resized || (c.timeFrame && !c.laidOutTo)) { layoutClock(c); c.laidOutTo = true; }
   if (resized || c.lastTime === null) updateClock(c, false);
