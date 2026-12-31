@@ -467,14 +467,16 @@ try {
   P(!viewWithTag(cardWeather, BADGE), "the cleared lock left its badge");
 
   // ---- the switcher is closed: a card leaves the window, the button is still there but must not be seen
+  // (the button is shown by the tick: the cards detached wake it up, and only then does it find no card on screen)
   detach(cardWeather); detach(cardMusic);
+  callHook("SBFluidSwitcherItemContainer", "didMoveToWindow", wrap(cardWeather));
   runTimers();
-  P(!!button && button.hidden === true && (!button.data.alpha || button.data.alpha === 0), "the switcher closed but the button is still shown: hidden=" + (button && button.hidden) + " alpha=" + (button && button.data.alpha));
+  P(!!button && button.hidden === true && button.alpha === 0, "the switcher closed but the button is still shown: hidden=" + (button && button.hidden) + " alpha=" + (button && button.alpha));
   // ---- and opens again: a card comes into the window; a frame later the button is visible again
   sub(ROOT, cardWeather); sub(ROOT, cardMusic);
   callHook("SBFluidSwitcherItemContainer", "didMoveToWindow", wrap(cardWeather));
   runTimers();
-  P(!!button && button.hidden === false && Number(button.data.alpha === 0 ? 0 : 1) === 1, "the switcher opened again but the button did not come back: hidden=" + (button && button.hidden) + " alpha=" + (button && button.data.alpha));
+  P(!!button && button.hidden === false && button.alpha === 1, "the switcher opened again but the button did not come back: hidden=" + (button && button.hidden) + " alpha=" + (button && button.alpha));
 
   // ---- nothing in the stand-in was asked a selector it does not know (a typo would end up here)
   P(UNKNOWN.length === 0, "selectors the stand-in does not know: " + UNKNOWN.join(", "));
