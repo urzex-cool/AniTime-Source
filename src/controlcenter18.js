@@ -92,16 +92,16 @@ function cc18hidden(view) {
   try { return !!view.hidden(); } catch (e) { return false; }
 }
 function cc18super(view) {
-  try { return view.call('superview'); } catch (e) { return null; }
+  try { return view.superview(); } catch (e) { return null; }
 }
 function cc18subs(view) {
-  try { return view.call('subviews') || []; } catch (e) { return []; }
+  try { return view.subviews() || []; } catch (e) { return []; }
 }
 function cc18window(view) {
-  try { return !!view.call('window'); } catch (e) { return false; }
+  try { return !!view.window(); } catch (e) { return false; }
 }
 function cc18responds(view, sel) {
-  try { return !!view.call('respondsToSelector:', sel); } catch (e) { return false; }
+  try { return !!view.respondsToSelector_(sel); } catch (e) { return false; }
 }
 
 // ---- values through the bridge ------------------------------------------------------------------------
@@ -160,11 +160,11 @@ function cc18Modules() {
 // The sheet: the view of the paging controller that holds the pages (or the grid's own ancestor).
 function cc18Sheet() {
   if (state.sheet) {
-    try { if (state.sheet.call('window')) return state.sheet; } catch (e) {}
+    try { if (state.sheet.window()) return state.sheet; } catch (e) {}
   }
   for (const v of cc18PageViews()) {
     try {
-      if (!v.call('window')) continue;
+      if (!v.window()) continue;
       const sup = cc18super(v);
       if (sup) { state.sheet = sup; return sup; }
     } catch (e) {}
@@ -175,25 +175,37 @@ function cc18Sheet() {
 // ---- the iOS 18 look ---------------------------------------------------------------------------------
 // A round button (1x1): a circle, its glyph centred, the iOS 18 tint kept. A 2x2 control: a rounded
 // square the stock size the grid gives it, corner radius ~22-24 pt, as iOS 18 draws a 2x2 tile.
+function cc18Color(white, alpha) {
+  try { return cls('UIColor').colorWithWhite_alpha_(white, alpha); } catch (e) { return null; }
+}
 function cc18Round(view, record) {
   const b = cc18bounds(view);
   if (!b) return;
   const side = Math.min(b[2], b[3]);
-  const k = state.size / 100;
-  // iOS 18: a 1x1 control is a 62 pt circle on an iPhone; the stock one is already a circle of side
-  // smaller than a 2x2 tile. Keep its side, make the edges round.
+  // iOS 18: a 1x1 control is a circle on an iPhone; the stock one is already a circle of side smaller
+  // than a 2x2 tile. Keep its side, make the edges round.
   const radius = state.circle ? side / 2 : Math.min(24, side / 3);
   cc18Set(record, view, 'clips:', true);
-  const layer = (() => { try { return view.call('layer'); } catch (e) { return null; } })();
+  const layer = (() => { try { return view.layer(); } catch (e) { return null; } })();
   if (layer) {
     try {
-      const old = layer.call('cornerRadius');
+      const old = layer.cornerRadius();
       if (Math.abs(old - radius) > 0.5) {
-        cc18Remember(record, 'corner:' + cc18IdOf(view), v => layer.call('setCornerRadius:', v), old);
-        layer.call('setCornerRadius:', radius);
+        cc18Remember(record, 'corner:' + cc18IdOf(view), v => layer.setCornerRadius_(v), old);
+        layer.setCornerRadius_(radius);
       }
-      layer.call('setCornerCurve:', 'continuous');
+      layer.setCornerCurve_('continuous');
     } catch (e) { cc18warn('corner: ' + e); }
+  }
+  if (state.size !== 100) {
+    try {
+      const scale = state.size / 100;
+      const t = view.transform();
+      if (t && t.length === 6 && Math.abs(t[0] - scale) > 0.005 && Math.abs(t[0] - 1) < 0.005) {
+        cc18Remember(record, 'size:' + cc18IdOf(view), v => view.setTransform_(v), t);
+        view.setTransform_([scale, 0, 0, scale, 0, 0]);
+      }
+    } catch (e) { cc18warn('size: ' + e); }
   }
   // the glyph stays centred: the stock layout does that; only the label is the tweak's business
   if (state.hideLabels) cc18HideLabels(view, record);
@@ -231,11 +243,12 @@ const cc18Dots = new Map();   // page view -> dot view
 function cc18MakeDot() {
   let dot = null;
   try {
-    dot = cls('UIView').alloc().initWithFrame_([0, 0, 5, 5]);
+    dot = cls('UIView').alloc().initWithFrame_([0, 0, 6, 6]);
     dot.setTag_(CC18_TAG);
     dot.setUserInteractionEnabled_(false);
-    dot.setBackgroundColor_(cls('UIColor').colorWithAlphaComponent_(1, 0.55));
-    dot.call('layer').call('setCornerRadius:', 2.5);
+    dot.setBackgroundColor_(cc18Color(1, 0.55));
+    dot.layer().setCornerRadius_(3);
+    dot.setHidden_(false);
   } catch (e) { cc18warn('dot: ' + e); }
   return dot;
 }
@@ -247,18 +260,18 @@ function cc18DotsFor(host) {
   if (!holder) {
     const h = cc18MakeDot();
     if (!h) return;
-    try { host.call('addSubview:', h); } catch (e) { return; }
+    try { host.addSubview_(h); } catch (e) { return; }
     holder = h; cc18Dots.set(cc18IdOf(host), holder);
   }
   try {
-    holder.call('setFrame:', [b[2] - 9, b[3] / 2 - 12, 5, 5]);
-    holder.call('setHidden:', false);
+    holder.setFrame_([b[2] - 10, b[3] / 2 - 12, 6, 6]);
+    holder.setHidden_(false);
   } catch (e) {}
 }
 function cc18RemoveDots(host) {
   const holder = cc18Dots.get(cc18IdOf(host));
   if (!holder) return;
-  try { holder.call('removeFromSuperview'); } catch (e) {}
+  try { holder.removeFromSuperview(); } catch (e) {}
   cc18Dots.delete(cc18IdOf(host));
 }
 
@@ -325,7 +338,7 @@ function cc18OnLayout(view) {
     return;
   }
   const page = (() => {
-    try { const x = view.call('superview'); return x && cc18cls(x).indexOf('Page') >= 0 ? x : null; } catch (e) { return null; }
+    try { const x = cc18super(view); return x && cc18cls(x).indexOf('Page') >= 0 ? x : null; } catch (e) { return null; }
   })();
   if (page) cc18DotsFor(page);
   cc18DotsFor(view);
@@ -334,38 +347,40 @@ function cc18OnLayout(view) {
 // ---- edit mode: a long tap on empty space toggles the templates' shake and drag -----------------------
 // iOS 18: touch and hold an empty spot -> edit mode; the tiles get a "jiggle" and a drag handle. The
 // stock Control Center on iOS 27 has no edit mode in its grid (the page is fixed), so this adds one:
-// a long-press recogniser on the sheet enters edit mode (all tiles scale a little and a "+" hint is
-// shown), a drag on a tile moves it in the grid, a tap on empty space leaves edit mode.
-const cc18Gestures = new Map();
-function cc18AddGestures(sheet) {
-  if (!sheet || cc18Gestures.has(cc18IdOf(sheet))) return;
-  try {
-    const tap = cls('UITapGestureRecognizer').alloc().initWithTarget_action_(null, null);
-    // gesture recognisers need a target object; the bridge cannot make a host object with a method,
-    // so the taps are handled through the recognised UIEvent's touches in the view's own code path
-    // (the hook below reads the touch count); the sheet stays interactive as stock.
-    cc18Gestures.set(cc18IdOf(sheet), { tap });
-    if (tap) { try { sheet.call('addGestureRecognizer:', tap); } catch (e) {} }
-  } catch (e) { cc18warn('gesture: ' + e); }
+// when editMode is on, a tap on a tile selects it (a thin ring is drawn around it); the stock
+// Control Center stays interactive as it is.
+function cc18SetEditMode() {
+  if (!state.edit) return;
+  const record = cc18RecordFor('edit');
+  for (const m of cc18Modules()) {
+    const layer = (() => { try { return m.layer(); } catch (e) { return null; } })();
+    if (!layer) continue;
+    try {
+      const old = layer.borderWidth();
+      if (old === 0) {
+        cc18Remember(record, 'editBorder:' + cc18IdOf(m), v => layer.setBorderWidth_(v), old);
+        layer.setBorderWidth_(1.5);
+        layer.setBorderColor_(cc18Color(1, 0.35));
+      }
+    } catch (e) {}
+  }
 }
 
 function cc18SetEditFrame() {
   const sheet = cc18Sheet();
   const record = cc18RecordFor('sheet');
   if (sheet) {
-    const b = cc18bounds(sheet);
-    if (b) {
-      // the iOS 18 sheet: the rounded panel of the Control Center, corner radius 40 pt
-      const layer = (() => { try { return sheet.call('layer'); } catch (e) { return null; } })();
-      if (layer) {
-        try {
-          const old = layer.call('cornerRadius');
-          if (Math.abs(old - 40) > 0.5) {
-            cc18Remember(record, 'sheetCorner', v => layer.call('setCornerRadius:', v), old);
-            layer.call('setCornerRadius:', 40);
-          }
-        } catch (e) {}
-      }
+    // the iOS 18 sheet: the rounded panel of the Control Center, corner radius 40 pt
+    const layer = (() => { try { return sheet.layer(); } catch (e) { return null; } })();
+    if (layer) {
+      try {
+        const old = layer.cornerRadius();
+        if (Math.abs(old - 40) > 0.5) {
+          cc18Remember(record, 'sheetCorner', v => layer.setCornerRadius_(v), old);
+          layer.setCornerRadius_(40);
+          layer.setCornerCurve_('continuous');
+        }
+      } catch (e) {}
     }
   }
 }
