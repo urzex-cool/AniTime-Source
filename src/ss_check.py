@@ -107,13 +107,13 @@ function sceneFor(bid) {
       })
     };
   }
-  return SCENES[bid];
+  return wrap(SCENES[bid]);
 }
 const CLASSES = {
-  FBSceneManager: { sharedInstance: () => ({ sceneWithIdentifier_: () => null, scenes: () => Object.keys(SCENES).map((k) => SCENES[k]) }) },
-  SBApplicationController: { sharedInstance: () => ({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? { bundleID: bid } : null }) },
-  LSApplicationWorkspace: { defaultWorkspace: () => ({ allInstalledApplications: () => Object.keys(APPS).map((bid) => ({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() })) }) },
-  NSUserDefaults: { standardUserDefaults: () => ({
+  FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => null, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
+  SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
+  LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
+  NSUserDefaults: { standardUserDefaults: () => wrap({
     setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
     objectForKey_: (k) => DEFAULTS[k] === undefined ? null : DEFAULTS[k],
     removeObjectForKey_: (k) => { delete DEFAULTS[k]; return true; }
@@ -121,11 +121,12 @@ const CLASSES = {
   UIView: { alloc: () => wrap(new StandView()) },
   UIWindow: { alloc: () => wrap(new StandView()) },
   UILabel: { alloc: () => wrap(new StandView()) },
-  UIColor: { call: (sel, a, b) => ({ sel: sel, white: a, alpha: b }) },
-  UIFont: { call: (sel, size) => ({ sel: sel, size: size }) }
+  UIColor: { call: (sel, a, b) => wrap({ sel: sel, white: a, alpha: b }) },
+  UIFont: { call: (sel, size) => wrap({ sel: sel, size: size }) }
 };
 // jinsb: a class answers .call(sel, ...args); an object answers its selector as a method (obj.foo_())
-// and .call(sel, ...args) as well (ControlCenter18 uses it on instances).
+// and .call(sel, ...args) as well (ControlCenter18 uses it on instances). Here a class's method that
+// makes a SpringBoard object returns it wrapped (wrap).
 function cls(name) { const C = CLASSES[name]; if (!C) return null; bind(name); return C; }
 function bind(clsName) {
   const C = CLASSES[clsName];
@@ -133,14 +134,21 @@ function bind(clsName) {
   C.__b = true;
   C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; };
 }
-function wrap(x) {
-  if (!x || typeof x !== "object") return x;
-  if (x.__w) return x;
-  const w = Object.create(x);
-  w.__w = true;
-  w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
-  return w;
-}
+const CLASSES = {
+  FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => null, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
+  SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
+  LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
+  NSUserDefaults: { standardUserDefaults: () => wrap({
+    setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
+    objectForKey_: (k) => DEFAULTS[k] === undefined ? null : DEFAULTS[k],
+    removeObjectForKey_: (k) => { delete DEFAULTS[k]; return true; }
+  }) },
+  UIView: { alloc: () => wrap(new StandView()) },
+  UIWindow: { alloc: () => wrap(new StandView()) },
+  UILabel: { alloc: () => wrap(new StandView()) },
+  UIColor: { call: (sel, a, b) => wrap({ sel: sel, white: a, alpha: b }) },
+  UIFont: { call: (sel, size) => wrap({ sel: sel, size: size }) }
+};
 """
 
 TESTS = r"""
@@ -167,7 +175,7 @@ ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 problems.push("counts " + JSON.stringify({ D: Object.keys(DEFAULTS), P: PRESENTERS.length, W: WINDOWS.length, S: Object.keys(SCENES) }));
-problems.push("log " + LOGS.filter((l) => l.indexOf("host") >= 0 || l.indexOf("fallback") >= 0).slice(0, 6).join(" || "));
+problems.push("log " + LOGS.filter((l) => l.indexOf(": host") >= 0 || l.indexOf("no FBScene") >= 0 || l.indexOf("not here") >= 0).slice(0, 4).join(" || "));
 
 let r = root();
 ok(!!r, "the split window was not created");
