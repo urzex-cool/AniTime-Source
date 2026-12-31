@@ -23,7 +23,9 @@ one file, no compilation, no `.deb`. The build publishes it to GitHub Pages unde
    On a repository whose Pages are not turned on, the same file works from the raw address:
    `https://raw.githubusercontent.com/P1XX-Messenger/AniTime-Source/main/repo.json` (once the workflow has written it).
 3. Open **AniTime** in that source → **Get** → it appears in **Tweaks** → **From sources**, switched on.
-4. Lock the screen. The girls hold the digits of the time; the date is above them.
+4. Lock the screen. Only the clock: the girls hold the digits of the time, the colon between the pairs; the
+   lock screen's own date and time are hidden (`SBFLockScreenDateView`'s subviews and neighbours that hold text —
+   `UIImageView`/`Label`/`DateString` — are hidden, not removed).
 
 The address is shown, ready to copy, on the Pages root (`https://urzex-cool.github.io/AniTime-Source/`).
 
@@ -37,11 +39,15 @@ to SpringBoard's objects, method hooks, timers, `views()`. This tweak:
 
 * hooks `SBFLockScreenDateView` (`-layoutSubviews`, `-didMoveToWindow`) and
   `SBFLockScreenDateViewController` (`-viewDidLayoutSubviews`) — the container of the lock screen's stock
-  date and time;
-* hides the stock time label (`_timeLabel`, or the container's own label holding a clock string);
-* adds its own `UIView` over it: a `UILabel` with the date and five `UIImageView`s — four digits and the
-  colon, in AniTime's layout (45 × 100 pt per digit at scale 1.0, 18 × 100 for the colon, 3 pt gaps,
-  centred), placed in the container's own coordinates (so rotation and other devices need no special case).
+  date and time. The hook only queues a step (`after(0, …)`); the work is done there, when SpringBoard is
+  done laying out (making the images inside the hook held the main thread long enough for the watchdog);
+* hides the stock date and time: every subview of the container, plus the text views a level down
+  (`_UILegibilityLabel` of the time) and the text views beside it (the date can sit there) — hidden and
+  alpha 0, not removed;
+* adds its own `UIView` over it: five `UIImageView`s — four digits and the colon, in AniTime's layout
+  (45 × 100 pt per digit at scale 1.0, 18 × 100 for the colon, 3 pt gaps, centred), placed in the
+  container's own coordinates (so rotation and other devices need no special case). No date label: only the
+  clock.
 
 The sprites are the original GIFs of the AniTime package, as the two public ports of it carry them —
 [AniTime6](https://github.com/physmathdev/AniTime6) (`layout/Library/Application Support/AniTime6`) and
