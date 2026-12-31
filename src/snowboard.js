@@ -205,12 +205,13 @@ function inflate(src, start) {
     return { counts: count, symbols: syms };
   };
   const fromCode = (h) => {
-    // the canonical Huffman decode of RFC 1951: walk the bit lengths, counting the code up as the bits arrive
+    // the canonical Huffman decode of RFC 1951 (as zlib's inflate_table + inflate_fast do it): the bits arrive
+    // most significant first within the code, so the code is shifted left and a new bit is a low bit
     let code = 0, first = 0, index = 0;
     for (let len = 1; len < h.counts.length; len++) {
-      code |= bits(1); first = (first + h.counts[len - 1]) << 1; index = first;
-      if (code < first + h.counts[len]) return h.symbols[index + (code - first)];
-      code <<= 1;
+      code = (code << 1) | bits(1);
+      first = (first + h.counts[len - 1]) << 1; index = first;
+      if (code - first < h.counts[len]) return h.symbols[index + (code - first)];
     }
     throw new Error("bad Huffman code");
   };
