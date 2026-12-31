@@ -179,6 +179,7 @@ function makeClock(host) {
     host: host, view: view, slots: slots, colon: colon, lastTime: null, running: false, size: null,
     stockHidden: false,                          // the stock clock was hidden
     timeFrame: null, laidOutTo: null,            // the stock time block's frame: where the digits go (layoutClock)
+    passesQueued: false,                         // the closing passes (old clocks, stock time) are on their way
   };
 }
 
@@ -504,13 +505,41 @@ function clockFor(host) {
   if (resized) { c.size = size; try { c.view.setFrame_(host.bounds()); } catch (e) {} }
   if (c.view.hidden) { try { c.view.setHidden_(false); } catch (e) {} }
   if (!c.running) { c.running = true; c.lastTime = null; }
-  hideForeign(host, c.view);                    // a clock of an earlier run of jinsb: it has to go
-  if (!c.stockHidden) { c.stockHidden = hideStockTime(host); c.timeFrame = hideStockTime.frame || null; }
   if (resized || (c.timeFrame && !c.laidOutTo)) { layoutClock(c); c.laidOutTo = true; }
   if (resized || c.lastTime === null) updateClock(c, false);
   return c;
 }
-function onLayout(host) { if (host) clockFor(host); }
+// The passes over the lock screen's own views are the expensive part (every message crosses into SpringBoard):
+// looking for a clock of an earlier run, and hiding the stock time. Each runs on its own step, so no one step
+// of the script holds SpringBoard's main thread for all of them at once.
+function undoLitter(host) {
+  const c = clocks[clockIndexFor(host)];
+  if (!c || !c.view) return;
+  hideForeign(host, c.view);                    // a clock of an earlier run of jinsb: it has to go
+}
+function hideStock(host) {
+  const c = clocks[clockIndexFor(host)];
+  if (!c) return;
+  if (c.stockHidden) return;
+  c.stockHidden = hideStockTime(host);
+  c.timeFrame = hideStockTime.frame || null;
+  if (c.timeFrame && !c.laidOutTo) { layoutClock(c); c.laidOutTo = true; }
+}
+// The first sight of a date view queues the two passes behind the clock itself: clock, then the old clocks,
+// then the stock time, then the sprites (pumpSprites) - four steps instead of one.
+function onLayout(host) {
+  if (!host) return;
+  const before = clocks.length;
+  clockFor(host);
+  if (clocks.length > before || (clockIndexFor(host) >= 0 && !clocks[clockIndexFor(host)].passesQueued)) {
+    const c = clocks[clockIndexFor(host)];
+    if (c) {
+      c.passesQueued = true;
+      after(0.01, () => { try { undoLitter(host); } catch (e) { log("AniTime: old clocks: " + e); } });
+      after(0.02, () => { try { hideStock(host); } catch (e) { log("AniTime: stock time: " + e); } });
+    }
+  }
+}
 
 // ---------------------------------------------------------------- hooks
 // A hook runs on SpringBoard's main thread while it is inside its own -layoutSubviews, and every message the
@@ -582,8 +611,13 @@ function applyAll() {
       c.lastTime = null;
       c.stockHidden = false;                     // hideStockTime looks again
       c.timeFrame = null; c.laidOutTo = null;
+      c.passesQueued = false;                    // the passes are queued again (onLayout) - the next layout does it
       layoutClock(c);
       updateClock(c, false);
+      const h = c.host;
+      after(0.01, () => { try { undoLitter(h); } catch (e) { log("AniTime: old clocks: " + e); } });
+      after(0.02, () => { try { hideStock(h); } catch (e) { log("AniTime: stock time: " + e); } });
+      c.passesQueued = true;
     } catch (e) { log("AniTime apply: " + e); }
   }
 }
