@@ -14,18 +14,18 @@ one file, no compilation, no `.deb`. The build publishes it to GitHub Pages unde
 2. **Sources** tab → `+` → paste the address of the source:
 
    ```
-   https://<owner>.github.io/<repo>/stable.json
+   https://urzex-cool.github.io/AniTime-Source/stable.json
    ```
 
    (the workflow publishes it to GitHub Pages; `beta.json` and `repo.json` in the same folder are the same
    source under other names, and any `.json` address works in jinsb — it fetches that file as it is).
 
    On a repository whose Pages are not turned on, the same file works from the raw address:
-   `https://raw.githubusercontent.com/<owner>/<repo>/main/repo.json` (once the workflow has written it).
+   `https://raw.githubusercontent.com/P1XX-Messenger/AniTime-Source/main/repo.json` (once the workflow has written it).
 3. Open **AniTime** in that source → **Get** → it appears in **Tweaks** → **From sources**, switched on.
 4. Lock the screen. The girls hold the digits of the time; the date is above them.
 
-The address is shown, ready to copy, on the Pages root (`https://<owner>.github.io/<repo>/`).
+The address is shown, ready to copy, on the Pages root (`https://urzex-cool.github.io/AniTime-Source/`).
 
 Settings are in the tweak's row in **Tweaks**: animation style, scale, vertical offset, 12/24-hour time.
 The tweak's switch turns it off and gives the stock clock back.
