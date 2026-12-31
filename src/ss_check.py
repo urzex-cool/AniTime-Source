@@ -127,7 +127,8 @@ function cls(name) { return CLASSES[name] || null; }
 
 TESTS = r"""
 const problems = [];
-function ok(cond, what) { if (!cond) problems.push(what); }
+const FAILS = [];
+function ok(cond, what) { if (!cond) FAILS.push(what); }
 function eq(actual, want, what) { if (JSON.stringify(actual) !== JSON.stringify(want)) problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(actual)); }
 function root() { for (const w of WINDOWS) if (w.tag === 1397780001 && !w.hidden) return w; return null; }
 function part(tag) { const r = root(); return r ? r.find(tag) : null; }
@@ -147,6 +148,8 @@ function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
+problems.push("counts " + JSON.stringify({ D: Object.keys(DEFAULTS), P: PRESENTERS.length, W: WINDOWS.length, A: Object.keys(APPS), S: Object.keys(SCENES) }));
+problems.push("log tail " + LOGS.slice(-5).join(" || "));
 
 let r = root();
 ok(!!r, "the split window was not created");
