@@ -37,12 +37,13 @@ STANDIN = r"""
 const LINES = [], HOOKS = [], TIMERS = [], PREFS = __PREFS__;
 const HOSTS = [];                                // the stand-in objects, so a probe can hand the script real views
 const IMAGES = { set: 0 };                       // how many times a sprite image was put into a view
-const HIDDEN = { seen: [] };                     // alpha/visibility changes the script made (it must hide the stock date)
+// the hidden changes the script made, as [class, which] where which is "hidden" or "alpha" (it must hide the stock date)
+const HIDDEN = { seen: [] };
 // the objects of the view tree a probe builds: each host keeps its subviews and superview in these maps,
-// so -subviews and -superview are answered in __send like every other message a script sends
-const SUBS = new WeakMap(), SUPER = new WeakMap();
-const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets
-// how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
+// so -subviews and -superview are answered in __send like every other message a script sends. A host
+// remembers whether the script hid it (HIDE_HID), as a real view reports hidden == true after setHidden:true.
+const SUBS = new WeakMap(), SUPER = new WeakMap(), HIDE_HID = new WeakMap();
+const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };   // what jinsb's Script.m sets// how many arguments each selector takes, as Script.m's send() checks against the method's signature: a call
 // with another number of arguments fails the same way it does in jinsb ("%@ takes %lu argument(s), %lu given")
 const ARITY = {
   "imageWithData:": 1, "whiteColor": 0, "blackColor": 0, "CGColor": 0, "currentLocale": 0,
@@ -87,8 +88,9 @@ function __send(t, s, a) {
   if (a.length !== want) throw new Error(s + " takes " + want + " argument(s), " + a.length + " given");
   // t is the object the message went to; its own class is what the log records
   const cls = () => (t && t.__cls ? String(t.__cls) : "?");
-  if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push(cls() + " alpha");
-  if (/^setHidden[:_]$/.test(s) && a[0]) HIDDEN.seen.push(cls() + " hidden");
+  // a view remembers that the script hid it: -hidden then answers true, as on a view in SpringBoard
+  if (/^setAlpha[:_]$/.test(s) && a[0] === 0) HIDDEN.seen.push([cls(), "alpha"]);
+  if (/^setHidden[:_]$/.test(s) && a[0]) { HIDDEN.seen.push([cls(), "hidden"]); if (t) HIDE_HID.set(t, true); }
   if ((s === "setImage:" || s === "setImage_") && a[0]) IMAGES.set++;
   if (s === "stringFromDate:") return "0536";      // a clock in HHmm, as NSDateFormatter gives it
   // the view's own plain answers, as the script reading a view tree expects them: the subviews and the
@@ -98,7 +100,7 @@ function __send(t, s, a) {
   if (s === "superview") return (t && SUPER.get(t)) || null;
   if (s === "bounds" || s === "frame") return [0, 0, 393, 852];
   if (s === "window") return host("w");
-  if (s === "hidden") return false;
+  if (s === "hidden") return !!(t && HIDE_HID.get(t));
   if (s === "alpha") return 1;
   if (s === "text") return "";
   if (s === "respondsToSelector_") return true;
@@ -122,20 +124,27 @@ function __log(s) { LINES.push(String(s)); }
 # a look at the script's own hideStockTime against views laid out the way iOS 18+ lays out the lock screen:
 # the date view (-SBFLockScreenDateView) holds a container, the container holds the time's image view, whose
 # subview is the glyph label (_UILegibilityLabel); the stock date is a UILabel in a date-string view. It must
-# hide all five of those (hidden + alpha 0 each) and not look at anything else. Run after the hooks.
+# hide all five of those and not look at anything else. Run after the hooks.
+# A view is hidden with one setHidden:true AND, as the real one reports hidden == true afterwards, the
+# second message of hideOne - setAlpha:0 - goes through as well; the stand-in has to keep that state.
 HIDE_PROBE = r"""
 let probeProblems = [];
 try {
+  const seenBefore = HIDDEN.seen.length;
   const glyphLabel = host("_UILegibilityLabel", [], host("SBFLegibilityView"));
   const timeImage = host("UIImageView", [glyphLabel], host("UIView"));
   const dateLabel = host("UILabel", [], host("_SBFLockScreenDateStringView"));
   const dateString = host("_SBFLockScreenDateStringView", [dateLabel], host("SBFLockScreenDateView"));
   const container = host("UIView", [timeImage], host("SBFLockScreenDateView"));
   const dateView = host("SBFLockScreenDateView", [container, dateString], host("SBFLockScreenDateView"));
-  const before = HIDDEN.seen.length;
   hideStockTime(dateView);
-  const changed = HIDDEN.seen.length - before;
-  if (changed !== 10) probeProblems.push("hideStockTime made " + changed + " changes, expected 10 (hidden + alpha 0: the container, its time image and glyph label, the date label and its string view); seen: " + JSON.stringify(HIDDEN.seen.slice(before)));
+  const made = HIDDEN.seen.slice(seenBefore);
+  const names = made.map(function (e) { return e[0]; }).sort();
+  const want = ["UILabel", "UIImageView", "UIView", "_SBFLockScreenDateStringView", "_UILegibilityLabel"].sort();
+  const asks = made.filter(function (e) { return e[1] === "alpha"; }).length;
+  if (made.length !== 5 || asks !== 5 || names.join(",") !== want.join(",")) {
+    probeProblems.push("hideStockTime hid " + made.length + " view(s) [" + made.map(function (e) { return e[0] + ":" + e[1]; }).join(", ") + "], expected hidden + alpha 0 of " + want.join(", "));
+  }
 } catch (e) { probeProblems.push(String(e)); }
 """
 
