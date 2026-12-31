@@ -15,9 +15,11 @@ def main():
     sb['script'] = open(os.path.join(HERE, 'snowboard.js'), encoding='utf-8').read()
     ca = json.load(open(os.path.join(HERE, 'closeall.json'), encoding='utf-8'))
     ca['script'] = open(os.path.join(HERE, 'closeall.js'), encoding='utf-8').read()
+    ss = json.load(open(os.path.join(HERE, 'splitscreen.json'), encoding='utf-8'))
+    ss['script'] = open(os.path.join(HERE, 'splitscreen.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll for jinsb",
-            "packages": [dict(pkg, script=script), cc, sb, ca]}
+            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen for jinsb",
+            "packages": [dict(pkg, script=script), cc, sb, ca, ss]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     open(os.path.join(ROOT, "tweak.built.js"), "w", encoding="utf-8").write(script)

@@ -146,6 +146,52 @@ check: the manifest, `node --check`, and a dry run against a stand-in SpringBoar
 touch stream and user defaults — the button's place and title, the badge, the swipe down, Close with the locked
 and playing apps, and the tweak's switch off and on.
 
+## SplitScreen (a vertical split on top of MilkyWay)
+
+The same source also carries **SplitScreen** (`com.urzex.splitscreen`) as a script tweak —
+`src/splitscreen.js` + `src/splitscreen.json`. It snaps two apps opened as jinsb's built-in
+**MilkyWay** floating windows into a vertical top/bottom split. It does not launch apps itself:
+turn MilkyWay on, open two apps as floating windows (long press them in the app switcher), then
+switch SplitScreen on in **Tweaks**.
+
+* **The split.** The two topmost open `MWWindowView` windows become the top and bottom panes. The
+  presets are `50/50`, `30/70` and `20/80` (the top window's share), with the status bar /
+  Dynamic Island inset (`topInset`), the Home Indicator inset (`bottomInset`) and a gap (`gap`).
+  Frames are set with `setFrame:` and the window is asked to lay out and update its layers, the
+  same calls the MilkyWay resize makes. `scaleMode` writes the same MilkyWay preference plist
+  SplitSnap uses (`com.milkyway.reborn.scalemode.plist`) so the hosted app is laid out at the new
+  size instead of being stretched.
+* **The divider.** A plain dark `UIView` with a small grabber is added over the full-screen
+  MilkyWay host view in the gap, tagged so a later run removes the one an earlier run left. It
+  takes the touches (home screen icons in the gap do not get them). Because no block or target
+  can cross the script bridge, the touches are read in `-[UIWindow sendEvent:]`:
+  * drag up/down — resize the split between 15 % and 85 %; moves only record a number and queue
+    one 35 ms step, so SpringBoard's main thread is not held; the dragged ratio stays until a
+    setting changes or the pair of windows changes;
+  * double tap — swap the two windows;
+  * swipe left/right — swap the two windows.
+* **Collapse, swap, auto.** `collapse` squeezes the chosen window into a 56 pt compact strip and
+  gives the other the rest. `swap` reverses the pair. With `auto` on, the
+  `MWWindowView -didMoveToWindow` hook queues a check (and a 2 s timer re-checks an existing
+  pair), so two windows opened later are snapped too; once the pair is valid and still open the
+  timer makes no `views()` walk. Turning a window away removes the divider; opening a second one
+  snaps the new pair. Changes of the preset, gap, insets, collapse, swap or divider settings
+  re-snap at once.
+* **What a script cannot do.** It cannot launch apps (MilkyWay's windows are the apps), it has no
+  snapshot PiP and no per-app state of its own; the apps keep their own state inside MilkyWay.
+  A third open MilkyWay window is left alone (the topmost two are used). With MilkyWay off, or
+  fewer than two floating windows, SplitScreen logs that it is waiting and changes nothing.
+  Nothing here was run on a device: the window calls (`isOpen`, `frame`, `setFrame:`,
+  `setNeedsLayout`, `layoutIfNeeded`, `updateLayers`, `bundleIdentifier`) and the
+  `MWWindowView -didMoveToWindow` hook follow the MilkyWay windows as SplitSnap uses them; the
+  touch phases and `allTouches` follow ControlCenter18 / CloseAll.
+
+Settings: `preset`, `gap`, `topInset`, `bottomInset`, `collapse`, `swap`, `auto`, `divider`,
+`scaleMode`. `src/ss_check.py` is its check: the manifest, `node --check`, and a dry run against a
+stand-in for jinsb's bridge with two MilkyWay windows — the preset frames, collapse, setting
+swap, divider drag and double-tap swap, automatic snap after a window closes and opens, and the
+divider left by an earlier run.
+
 ## Repository
 
 ```
@@ -159,6 +205,9 @@ src/
   closeall.js              CloseAll for jinsb (the app switcher): the script
   closeall.json            its package (prefs: buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks)
   ca_check.py              the checks for CloseAll (manifest, syntax, a dry run)
+  splitscreen.js           SplitScreen for jinsb (vertical split on MilkyWay): the script
+  splitscreen.json         its package (preset, gap, topInset, bottomInset, collapse, swap, auto, divider, scaleMode)
+  ss_check.py              the checks for SplitScreen (manifest, syntax, a dry run with two MilkyWay windows)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)

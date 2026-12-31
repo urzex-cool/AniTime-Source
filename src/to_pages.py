@@ -15,18 +15,18 @@ CHANNELS = ("stable", "beta", "repo")
 INDEX = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AniTime for jinsb</title>
+<title>AniTime Source for jinsb</title>
 <style>
   body { font: 16px -apple-system, system-ui, sans-serif; margin: 2em auto; max-width: 42em; padding: 0 1em; line-height: 1.5; }
   code, pre { background: #f2f2f7; border-radius: 8px; padding: .1em .35em; }
   pre { padding: .8em; overflow-wrap: anywhere; white-space: pre-wrap; user-select: all; }
 </style>
-<h1>AniTime for jinsb</h1>
-<p>The lock screen clock of AniTime 1.0.3 (animated anime-girl digits) as a jinsb script tweak,
-for iOS 27.0 - 27.2.x.</p>
+<h1>AniTime Source for jinsb</h1>
+<p>Script tweaks for jinsb on iOS 27.0 - 27.2.x: the AniTime lock screen clock, ControlCenter18,
+SnowBoard, CloseAll and SplitScreen (a vertical split on top of MilkyWay).</p>
 <p>In jinsb: <b>Sources</b> tab &rarr; <b>+</b> &rarr; paste this address:</p>
 <pre id="url">%s</pre>
-<p>Then open <b>AniTime</b> in that source and tap <b>Get</b>.</p>
+<p>Then open the tweak you want in that source and tap <b>Get</b>.</p>
 <p>Other names of the same source:
 <a href="stable.json">stable.json</a> &middot;
 <a href="beta.json">beta.json</a> &middot;

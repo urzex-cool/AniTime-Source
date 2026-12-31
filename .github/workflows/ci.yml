@@ -17,3 +17,4 @@ jobs:
           python3 src/check.py
           python3 src/sb_check.py
           python3 src/ca_check.py
+          python3 src/ss_check.py
