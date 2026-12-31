@@ -215,6 +215,16 @@ function hideStockTime(host) {
     if (!hidden) { try { v.setHidden_(true); } catch (e) {} }
     try { v.setAlpha_(0); } catch (e) {}
   }
+  function hideTextBelow(v, depth) {
+    if (depth > 4) return;
+    const list = subsOf(v);
+    for (let i = 0; i < list.length; i++) {
+      const child = list[i];
+      if (!child || !notOurs(child)) continue;
+      if (isText(child)) { hide(child); any = true; }
+      hideTextBelow(child, depth + 1);
+    }
+  }
   try {
     const subs = subsOf(host);
     for (let i = 0; i < subs.length; i++) {
@@ -222,15 +232,9 @@ function hideStockTime(host) {
       hide(subs[i]);
       any = true;
     }
-    // one level down: the time's glyph label inside its image view, the date label inside its string view
+    // all the way down: the time's glyph label inside its image view, the date label inside its string view
     for (let i = 0; i < subs.length; i++) {
-      if (!subs[i]) continue;
-      const inner = subsOf(subs[i]);
-      for (let k = 0; k < inner.length; k++) {
-        if (!inner[k] || !notOurs(inner[k]) || !isText(inner[k])) continue;
-        hide(inner[k]);
-        any = true;
-      }
+      if (subs[i] && notOurs(subs[i])) hideTextBelow(subs[i], 1);
     }
     // the date view's neighbours: the stock date and time can be laid out beside it instead of in it
     let parent = null;
