@@ -40,75 +40,60 @@ function drainAfter() {
     for (const t of batch) t.fn();
   }
 }
-class StandView {
-  constructor(frame) {
+function viewClass() {
+  function SV(frame) {
     this.frame = (frame || [0, 0, 0, 0]).slice();
     this.tag = 0; this.subviews = []; this.superviewRef = null;
     this.hidden = false; this.text = ""; this.level = 0; this.removed = false;
   }
-  initWithFrame_(f) { this.frame = f.slice(); return this; }
-  setFrame_(f) { this.frame = f.slice(); return this; }
-  setTag_(t) { this.tag = t; WINDOWS.push(this); return this; }
-  tag() { return this.tag; }
-  setHidden_(h) { this.hidden = !!h; return this; }
-  setBackgroundColor_(c) { this.bg = c; return this; }
-  setClipsToBounds_(v) { this.clips = !!v; return this; }
-  setUserInteractionEnabled_(v) { return this; }
-  setText_(t) { this.text = t; return this; }
-  setRecognitionDelay_(d) { this.recogDelay = d; return this; }
-  setTimeOffset_(o) { this.timeOffset = o; return this; }
-  addTarget_action_forControlEvents_(a, b, c) { return this; }
-  setAttributedTitle_forState_(t, s) { return this; }
-  setImage_forState_(t, s) { return this; }
-  setTitle_forState_(t, s) { return this; }
-  setBackgroundImage_forState_(t, s) { return this; }
-  setTextAlignment_(a) { return this; }
-  setLineBreakMode_(a) { return this; }
-  sizeToFit() { return this; }
-  setPreferredMaxLayoutWidth_(w) { return this; }
-  invalidateIntrinsicContentSize() { return this; }
-  setNeedsDisplay() { return this; }
-  setNeedsLayout() { return this; }
-  layoutIfNeeded() { return this; }
-  setOpaque_(v) { return this; }
-  setContentMode_(v) { return this; }
-  setAlpha_(a) { this.alpha = a; return this; }
-  setTransform_(t) { this.transform = t; return this; }
-  setTextAlignment_(a) { return this; }
-  setTextColor_(c) { return this; }
-  setFont_(f) { return this; }
-  setNumberOfLines_(n) { return this; }
-  setWindowLevel_(l) { this.level = l; return this; }
-  layer() { if (!this._layer) this._layer = { setCornerRadius_: function (r) { this.r = r; return this; } }; return this._layer; }
-  addSubview_(v) { this.subviews.push(v); v.superviewRef = this; if (v.text) { if (!this.texts) this.texts = []; this.texts.push(v.text); } return this; }
-  removeFromSuperview() {
+  SV.prototype.initWithFrame_ = function (f) { this.frame = f.slice(); return this; };
+  SV.prototype.setFrame_ = function (f) { this.frame = f.slice(); return this; };
+  SV.prototype.setTag_ = function (t) { this.tag = t; WINDOWS.push(this); return this; };
+  SV.prototype.tag = function () { return this.tag; };
+  SV.prototype.setHidden_ = function (h) { this.hidden = !!h; return this; };
+  SV.prototype.setBackgroundColor_ = function (c) { this.bg = c; return this; };
+  SV.prototype.setClipsToBounds_ = function (v) { this.clips = !!v; return this; };
+  SV.prototype.setUserInteractionEnabled_ = function (v) { return this; };
+  SV.prototype.setText_ = function (t) { this.text = t; return this; };
+  SV.prototype.setTextAlignment_ = function (a) { return this; };
+  SV.prototype.setTextColor_ = function (c) { return this; };
+  SV.prototype.setFont_ = function (f) { return this; };
+  SV.prototype.setNumberOfLines_ = function (n) { return this; };
+  SV.prototype.setWindowLevel_ = function (l) { this.level = l; return this; };
+  SV.prototype.layer = function () { if (!this._layer) this._layer = { setCornerRadius_: function (r) { this.r = r; return this; } }; return this._layer; };
+  SV.prototype.addSubview_ = function (v) { this.subviews.push(v); v.superviewRef = this; if (v.text) { if (!this.texts) this.texts = []; this.texts.push(v.text); } return this; };
+  SV.prototype.removeFromSuperview = function () {
     this.removed = true;
-    if (this.superviewRef) { this.superviewRef.subviews = this.superviewRef.subviews.filter((x) => x !== this); if (this.superviewRef.texts) this.superviewRef.texts = this.superviewRef.texts.filter((t) => t !== this.text); }
+    if (this.superviewRef) {
+      const p = this.superviewRef;
+      p.subviews = p.subviews.filter((x) => x !== this);
+      if (p.texts) p.texts = p.texts.filter((t) => t !== this.text);
+    }
     this.superviewRef = null; return this;
-  }
-  isEqual_(o) { return o === this; }
-  find(tag) {
+  };
+  SV.prototype.isEqual_ = function (o) { return o === this; };
+  SV.prototype.find = function (tag) {
     if (this.tag === tag) return this;
     for (const v of this.subviews) { const d = v.find(tag); if (d) return d; }
     return null;
-  }
-// a root view draws its own labels (they are not in its -subviews, as in UIKit)
-  labels() {
+  };
+  SV.prototype.labels = function () {
     let out = this.text ? [this.text] : [];
     if (this.texts) out = out.concat(this.texts);
     for (const v of this.subviews) out = out.concat(v.labels());
     return out;
-  }
+  };
+  return SV;
 }
-class PresenterView extends StandView {
-  constructor(bid) { super([0, 0, 0, 0]); this.bid = bid; }
-}
+const StandView = viewClass();
+const PresenterView = viewClass();
+function newPresenterView(bid) { const v = new PresenterView(); v.bid = bid; return v; }
 class StandPresenter {
   constructor(sid, bid) { this.sid = sid; this.bid = bid; this.active = false; this.dead = false; }
   activate() { this.active = true; return this; }
   deactivate() { this.active = false; return this; }
   invalidate() { this.dead = true; return this; }
-  presentationView() { if (!this.view) this.view = new PresenterView(this.bid); return this.view; }
+  presentationView() { if (!this.view) this.view = newPresenterView(this.bid); return this.view; }
 }
 function sceneFor(bid) {
   if (!APPS[bid]) return null;
