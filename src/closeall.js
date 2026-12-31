@@ -1,4 +1,4 @@
-// CloseAll 1.1.5 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
+// CloseAll 1.1.6 for jinsb — "Close All apps in the App Switcher", the jailbreak tweak CloseAll by ETHN
 // (github.com/nahtedetihw/CloseAll, com.nahtedetihw.closeall, iOS 15-16) ported to jinsb as a script tweak for
 // iOS 27.0 - 27.2.x.
 //
@@ -38,7 +38,7 @@
 //
 // Settings (package.json "prefs"): buttonTitle, lockNowPlaying, hideSuggestions, shrinkCards, resetLocks.
 
-const CA_VERSION = "1.1.5";
+const CA_VERSION = "1.1.6";
 const CA_TAGS = { button: 0x43414c42, backdrop: 0x43414c4b, badge: 0x43414c4c };     // 'CALB', 'CALK', 'CALL'
 const CA_BTN_W = 55, CA_BTN_H = 25, CA_BTN_TOP = 10, CA_BTN_RIGHT = 13;              // the original's 55 x 25 button
 const CA_BADGE_SIZE = 35, CA_BADGE_X = 30, CA_BADGE_Y = -47;                          // above the card's top left
@@ -231,6 +231,32 @@ function bundleOfLayout(layout) {
   try { if (cap.kvc) { const b = bundleOfMap(layout.valueForKey("_rolesToLayoutItemsMap")); if (b) return b; } } catch (e) {}
   return "";
 }
+function appIdsOf(layout) {
+  // every app id an app layout stands for: one card can hold several apps (Split View, Slide Over, a group)
+  const out = [];
+  if (!layout) return out;
+  probeLayout(layout);
+  const add = (b) => { if (b && out.indexOf(String(b)) < 0) out.push(String(b)); };
+  const addItem = (item) => { add(bundleOfItem(item)); };
+  const addMap = (map) => {
+    if (!map) return;
+    try {
+      for (const k in map) addItem(map[k]);
+      if (map[1] !== undefined) addItem(map[1]);
+    } catch (e) {}
+  };
+  try {
+    if (cap.items) {
+      const items = layout.allItems() || [];
+      for (let i = 0; i < items.length; i++) addItem(items[i]);
+    }
+  } catch (e) {}
+  try { if (cap.center) addItem(layout.centerItem()); } catch (e) {}
+  try { if (cap.map) addMap(layout.rolesToLayoutItemsMap()); } catch (e) {}
+  try { if (cap.kvc) addMap(layout.valueForKey("_rolesToLayoutItemsMap")); } catch (e) {}
+  add(bundleOfLayout(layout));
+  return out;
+}
 function idsOfLayout(layout) {
   const out = { id: "", bundle: "" };
   if (!layout) return out;
@@ -285,17 +311,46 @@ function deleteApp(bundle, layout, first) {
   }
   return false;
 }
+// Closes the apps of one layout. A card of the switcher is an app layout, and it can stand for more than one
+// app (Split View, Slide Over, a group): every bundle id it holds is closed, not only the first one. An app
+// that is locked or plays now stays; the others of the same layout still close.
+function closeLayout(layout, np, first, closedBundles) {
+  const out = { closed: 0, kept: 0, failed: 0 };
+  const ids = idsOfLayout(layout);
+  const bundles = appIdsOf(layout);
+  if (!bundles.length && ids.bundle) bundles.push(ids.bundle);
+  if (!bundles.length) return out;
+  for (let i = 0; i < bundles.length; i++) {
+    const b = bundles[i];
+    if (closedBundles && closedBundles[b]) continue;
+    // A lock is kept under the app's bundle id, or - for a card of one app - under the layout's own identifier
+    // (what CloseAll remembers). In a group the layout identifier belongs to the group, not to each app.
+    const lockId = bundles.length === 1 ? ids.id : b;
+    if (isLocked({ id: lockId, bundle: b }, np)) { out.kept++; continue; }
+    if (deleteApp(b, layout, first)) { out.closed++; if (closedBundles) closedBundles[b] = true; }
+    else out.failed++;
+  }
+  return out;
+}
 function performClose() {
   const sw = switcherInfo();
   const layouts = switcherLayouts(sw ? sw.obj : null);
   if (!layouts.length) { calog("no app layouts from the switcher"); shakeButton(); return; }
   const np = prefBool("lockNowPlaying", true) ? nowPlayingBundle() : "";
   let closed = 0, kept = 0, failed = 0;
+  const closedBundles = {};                  // a bundle is closed once, whatever number of layouts names it
   for (let i = 0; i < layouts.length; i++) {
-    const ids = idsOfLayout(layouts[i]);
-    if (!ids.bundle) continue;
-    if (isLocked(ids, np)) { kept++; continue; }
-    if (deleteApp(ids.bundle, layouts[i], sw ? sw.obj : null)) closed++; else failed++;
+    const r = closeLayout(layouts[i], np, sw ? sw.obj : null, closedBundles);
+    closed += r.closed; kept += r.kept; failed += r.failed;
+  }
+  // the cards the script knows of, whose apps the switcher's list did not give (a list of layouts that is not
+  // the switcher's own): they are closed too, so a tab the list left out is not left behind
+  for (const h in st.cardObj) {
+    let l = null;
+    try { l = layoutOfView(st.cardObj[h]); } catch (e) {}
+    if (!l) continue;
+    const r = closeLayout(l, np, sw ? sw.obj : null, closedBundles);
+    closed += r.closed; kept += r.kept; failed += r.failed;
   }
   calog("closed " + closed + " app(s), kept " + kept + (failed ? ", " + failed + " could not be closed" : ""));
   if (!closed) shakeButton();
@@ -537,6 +592,27 @@ function detachButton() {
   st.button = null; st.backdrop = null; st.host = null; st.hostHash = "";
   st.buttonShown = false; st.switcherOpen = false; st.visible = false;
 }
+// A button (or pill) of an earlier run of jinsb: the views stay in SpringBoard after that run is gone (the
+// process was closed), and a message to same-named classes of that run may not arrive. They are found by the
+// tag of their view, as AniTime finds its old clocks, and hidden.
+function hideForeignOn(host) {
+  let found = 0;
+  try {
+    const subs = host.subviews() || [];
+    for (let i = 0; i < subs.length; i++) {
+      const v = subs[i];
+      let t = 0;
+      try { t = Number(v.tag()); } catch (e) { continue; }
+      if (t !== CA_TAGS.button && t !== CA_TAGS.backdrop) continue;
+      if (st.button && v.isEqual_(st.button)) continue;
+      if (st.backdrop && v.isEqual_(st.backdrop)) continue;
+      try { v.setHidden_(true); v.setAlpha_(0); } catch (e) {}
+      found++;
+    }
+  } catch (e) {}
+  if (found) calog("hid " + found + " view(s) of an earlier run");
+  return found;
+}
 // Puts the button on the switcher's view the first time, or when the switcher's view has changed. The host is the
 // window the cards themselves are in (the switcher's own window, whatever it is): a view deeper in SpringBoard -
 // the window's root view - is on screen all the time, and the button put there stayed on the home screen (1.0.x).
@@ -550,6 +626,7 @@ function attachButton(card) {
   if (!hh) return;
   if (st.button && st.host && st.hostHash === hh) { return; }
   detachButton();
+  try { hideForeignOn(host); } catch (e) {}
   const f = buttonFrameIn(host);
   const bd = makeBackdrop(f);
   if (bd) {
@@ -614,7 +691,8 @@ function cardVisible(card, np) {
   return { vis: false, dehydrated: false };
 }
 // Show the button while a card is on the screen; hide it otherwise. Called from the tick and after card events.
-// Returns true when the button is to be shown.
+// Returns true when the button is to be shown. The tick is the only thing that has to be believed: the switcher
+// is open (st.switcherPresented) until its view controller disappears, whatever a card row's hitTest says.
 function refreshVisibility(optimistic) {
   if (!st.active) return false;
   const np = nowPlayingCached();
@@ -633,15 +711,13 @@ function refreshVisibility(optimistic) {
   // a card that just came into the window is not laid out yet (its frame is still empty): the switcher is there
   if (!vis && optimistic && inWin) vis = true;
   if (!vis && dehydrated) vis = true;
+  // Some iOS 27.2 switcher builds do not send the card's didMoveToWindow hook (or the card is a snapshot that is
+  // never hit-tested): the switcher view controller's own appearance is then the reliable signal, and it is
+  // true for as long as the switcher is on the screen - not for one moment that a card's hitTest could say "no".
+  if (!vis && st.switcherPresented) vis = true;
   if (vis) {
     if (!st.button) return true;
-    if (!st.visible) { showButton(); calog("switcher on screen"); }
-    return true;
-  }
-  // Some iOS 27.2 switcher builds do not send the card's didMoveToWindow hook. The switcher view controller's
-  // appearance is then the reliable signal: keep its own button visible until that controller disappears.
-  if (st.switcherPresented) {
-    if (st.button && !st.buttonShown) showButton();
+    if (!st.buttonShown) { showButton(); if (!st.switcherPresented) calog("switcher on screen"); }
     return true;
   }
   if (st.switcherOpen || st.visible) { hideButton(); calog("switcher gone"); }
@@ -932,9 +1008,21 @@ function buttonScreenState() {
 function tick() {
   if (!st.active) return;
   if (st.button && !hasWindow(st.button)) { detachButton(); st.switcherOpen = false; }
-  if (!st.button) return;
+  if (!st.button) {
+    // the button was never placed (no card event came, or it was taken off the switcher): with the switcher
+    // presented, its view is the host
+    if (st.switcherPresented) { refreshVisibility(false); }
+    return;
+  }
   try {
     refreshVisibility(false);
+    // the switcher is there (its view controller is presented): its button stays on, whatever a card's own
+    // hitTest said this second - that is what made Close vanish again a moment after it appeared
+    if (st.switcherPresented) {
+      if (!st.buttonShown) { showButton(); if (++st.shownTries <= 2) calog("button shown by the presented switcher"); }
+      try { if (Number(st.button.alpha()) < 0.5) { st.button.setAlpha_(1); if (st.backdrop) st.backdrop.setAlpha_(1); } } catch (e) {}
+      return;
+    }
     const state = buttonScreenState();
     // the button's window is on the screen (in a window, the host not hidden) but the button is hidden or at alpha
     // 0: the card check said "not there" (a card container the system snapshots is not hit-tested to at all) -
@@ -968,9 +1056,9 @@ onSwitch((on) => {
     calog("on");
     wantShow();
     updateAllCards();
+    try { if (st.switcherPresented && !st.button) attachButton(null); } catch (e) {}
   } else {
     calog("off");
-    st.switcherPresented = false;
     detachButton();
     restoreSuggestions();
     removeAllBadges();

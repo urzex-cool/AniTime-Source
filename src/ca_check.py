@@ -135,11 +135,18 @@ const MEDIA_APP = rec("SBApplication", { data: { bundle: "com.apple.Music" } });
 MEDIA.data.app = MEDIA_APP;
 SWITCHER_VC.data.root = ROOT;
 
-// app layouts of the switcher: one per app, made by the probe with makeApp()
+// app layouts of the switcher: one per app, made by the probe with makeApp(). makeGroup() is a layout that
+// holds several apps at once (Split View, Slide Over, a group of apps): allItems gives one item per app.
 let LAYOUTS = [];
+function makeGroup(bundles) {
+  const items = bundles.map((b) => rec("SBDisplayItem", { data: { bundle: b } }));
+  const l = rec("SBAppLayout", { data: { bundle: bundles[0], items: items } });
+  LAYOUTS.push(l);
+  return { layout: l, items: items, bundles: bundles };
+}
 function makeApp(bundle) {
   const item = rec("SBDisplayItem", { data: { bundle: bundle } });
-  const l = rec("SBAppLayout", { data: { bundle: bundle, item: item } });
+  const l = rec("SBAppLayout", { data: { bundle: bundle, item: item, items: [item] } });
   LAYOUTS.push(l);
   return { layout: l, item: item, bundle: bundle };
 }
@@ -294,7 +301,7 @@ function __send(r, sel, a) {
     case "nowPlayingApplication": return PLAYING.app ? wrap(PLAYING.app) : null;
     case "bundleIdentifier": return r.data.bundle || "";
     case "continuousExposeIdentifier": return r.data.bundle || "";
-    case "allItems": return [wrap(r.data.item)];
+    case "allItems": return WA(r.data.items ? r.data.items : [r.data.item]);
     case "appLayout": return r.data.layout ? wrap(r.data.layout) : null;
     case "nativeBounds": return SCREENOBJ.data.native.slice();
   }
@@ -437,6 +444,23 @@ try {
   runTimers();
   P(DELETED.length === 1, "the second tap closed an app that is kept: " + JSON.stringify(DELETED));
   P(ANIMKEYS.indexOf("shake") >= 0, "there was nothing to close and the button did not shake: " + JSON.stringify(ANIMKEYS));
+
+  // ---- a card that holds several apps at once (Split View / a group): Close closes every app of it, not the
+  // first one only. Notes and Mail are in one layout; Music is still playing and Weather is locked, so both
+  // of those are kept.
+  const group = makeGroup(["com.apple.Notes", "com.apple.mail"]);
+  const cardGroup = makeCard(group.layout, [40, 150, 280, 440]);
+  sub(ROOT, cardGroup);
+  callHook("SBFluidSwitcherItemContainer", "didMoveToWindow", wrap(cardGroup));
+  const del0 = DELETED.length;
+  sendTouch(350, 81, 350, 81);
+  runTimers();
+  const closedNow = DELETED.slice(del0);
+  P(closedNow.indexOf("com.apple.Notes") >= 0 && closedNow.indexOf("com.apple.mail") >= 0,
+    "Close closed only part of an app group (a Split View card): " + JSON.stringify(closedNow));
+  P(closedNow.indexOf("com.apple.Music") < 0 && closedNow.indexOf("com.apple.Weather") < 0,
+    "Close closed an app that is kept (playing now / locked): " + JSON.stringify(closedNow));
+  detach(cardGroup);
 
   // ---- the suggestions are hidden when they come up
   callHook("SBSwitcherAppSuggestionViewController", "viewWillAppear:", wrap(SUGGEST), false);

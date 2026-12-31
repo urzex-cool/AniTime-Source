@@ -85,7 +85,7 @@ The same source also carries **SnowBoard 2.0.6** (`com.spark.snowboard`, SparkDe
 
 ## CloseAll (closes every app of the app switcher), ported too
 
-The jailbreak tweak **CloseAll 1.1.5** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
+The jailbreak tweak **CloseAll 1.1.6** by ETHN (`com.nahtedetihw.closeall`, iOS 15-16) as a script tweak —
 `src/closeall.js` + `src/closeall.json`.
 
 * **The button.** A Close button (55 × 25, 13 pt from the right, 10 pt under the safe area) is put on the window
@@ -98,13 +98,17 @@ The jailbreak tweak **CloseAll 1.1.5** by ETHN (`com.nahtedetihw.closeall`, iOS 
   (an app that sat in the background) is not hit-tested to the card; another card that is a real one decides. The
   touch hook (`-sendEvent:`) is cheap whatever it does — see the hooks below — and a touch on the button's rect
   while the switcher was thought hidden shows the button again ("Close touched where it was thought hidden").
+  While the switcher's view controller is presented the button is not hidden by a card check that says "not
+  seen": before 1.1.6 the card check could drop the button for a moment and bring it back on the next tick —
+  the button appeared and disappeared at random.
 * **Close.** A tap is caught two ways: `UIControl -touchesEnded:withEvent:` on the button itself (UIKit sends it
   the touches of the control that was tapped — rare in SpringBoard), and, while a card is on screen, the touch's
   start and end in `-[UIWindow sendEvent:]` being on the button's rectangle or its hit-test. It closes every app of
   the switcher that is not locked and is not the one playing now
   (`-_deleteAppLayoutsMatchingBundleIdentifier:`, or one layout at a time with `-_deleteAppLayout:forReason:`; the
-  layouts come from `-recentAppLayouts` or, if that is not there, from the cards the script has seen). When there
-  is nothing to close the button shakes, as the original does.
+  layouts come from `-recentAppLayouts` or, if that is not there, from the cards the script has seen). A card
+  that holds several apps at once (Split View, Slide Over, a group) is closed app by app: every bundle id of its
+  layout is closed, not only the first one. When there is nothing to close the button shakes, as the original does.
 * **Lock.** Swipe down on an app's card in the switcher to lock or unlock it: the card gets a lock badge (a 35 pt
   circle with `lock.fill` above its top left) and the app is kept by Close. The app playing now
   (`SBMediaController`) is kept too. The locked apps are remembered between resprings in SpringBoard's own user
@@ -126,6 +130,11 @@ The jailbreak tweak **CloseAll 1.1.5** by ETHN (`com.nahtedetihw.closeall`, iOS 
 * **The cards of iOS 27** are `SBFluidSwitcherItemContainer` views (`SBFluidSwitcherItemContainer` with its
   `appLayout`; `SBReusableSnapshotItemContainer` is asked for too). Every hook checks that its class exists first
   and logs what it found, and the start line of the log lists the hooks that went in.
+* **With the jinsb app closed.** A tweak of this source has no `"app"` key, so jinsb runs it in SpringBoard, not
+  in the app: it goes on working when the jinsb app is closed (as the other tweaks of this source do). Closing and
+  reopening jinsb starts a new run on top of the views the old one left in SpringBoard — the button and pill of an
+  earlier run are hidden by their tag when this run places its own
+  ("CloseAll: hid N view(s) of an earlier run").
 * **The log** (jinsb's Log tab) says where a tap stopped: "CloseAll: Close tapped", "closed N app(s), kept K",
   "no app layouts from the switcher". The first time a card is seen it also writes the classes above it
   (`card chain: SBFluidSwitcherItemContainer[...] <- SBFluidSwitcherContentView[...] <- UIWindow[...]`, with each
