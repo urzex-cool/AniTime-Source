@@ -229,6 +229,7 @@ stand-ins for the bridge (the five hooks, the restyle pass, the log lines).
 
 ```
 ClassicCC16/               the native Theos tweak (Tweak.x, Makefile, ClassicCC16.plist, control, README.md)
+ClassicCC16.zip            the same native Theos tweak as a zip (the archive it was unpacked from)
 src/
   tweak.template.js        the script (the one file to edit)
   tweak.js                 the script with the sprites in it (written by make_payload.py)
