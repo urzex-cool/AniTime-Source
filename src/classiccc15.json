@@ -1,0 +1,13 @@
+{
+  "id": "com.pups.classiccc15",
+  "name": "ClassicCC15",
+  "version": "1.0.0",
+  "author": "Pups",
+  "section": "Control Center",
+  "description": "Пункт управления в стиле iOS 15 вместо штатного (iOS 27.0 - 27.2.x). Экспериментальный: не проверен на устройстве. Выключите другие твики Пункта управления.",
+  "prefs": [
+    { "key": "volumeFill", "title": "Заполнение громкости", "kind": "choice", "default": "Акцент", "options": ["Акцент", "Тёмное", "Белое"] },
+    { "key": "haptics", "title": "Тактильный отклик", "kind": "switch", "default": true },
+    { "key": "", "kind": "note", "title": "Зеркалирование экрана открывает штатный Пункт управления." }
+  ]
+}

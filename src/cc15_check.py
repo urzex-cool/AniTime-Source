@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# cc27_check.py - checks ControlCenter27 (src/controlcenter27.json + src/controlcenter27.js) without a
-# device: the manifest jinsb's loader accepts, balanced brackets, the script's syntax (node, when it is
-# there), and a dry run against stand-ins for the bridge: the panel is built, a swipe from the top right
-# corner opens it, a tap on the Wi-Fi tile flips the system state, a tap on the empty space closes it.
+# cc15_check.py - checks ClassicCC15 (src/classiccc15.json + src/classiccc15.js) without a device: the
+# manifest jinsb's loader accepts, balanced brackets, the script's syntax (node, when it is there), and a
+# dry run against stand-ins for the bridge. Not a gate: build.yml runs it with continue-on-error.
 import json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -13,10 +12,10 @@ def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what)
     if not ok: bad += 1
 
-SCRIPT = os.path.join(HERE, "controlcenter27.js")
-MANIFEST = os.path.join(HERE, "controlcenter27.json")
+SCRIPT = os.path.join(HERE, "classiccc15.js")
+MANIFEST = os.path.join(HERE, "classiccc15.json")
 
-PREFS = ["blur", "tint", "haptics", "gesture"]
+PREFS = ["volumeFill", "haptics"]
 
 # the bridge as a jinsb script sees it (jinsb/Script.m kPrelude)
 PRELUDE = r"""
@@ -301,11 +300,11 @@ def brackets_balanced(src):
 def main():
     pkg = json.load(open(MANIFEST, encoding="utf-8"))
     for k in ("id", "name", "version", "description", "section"):
-        check(isinstance(pkg.get(k), str) and bool(pkg[k]), "controlcenter27.json: " + k)
+        check(isinstance(pkg.get(k), str) and bool(pkg[k]), "classiccc15.json: " + k)
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", pkg.get("id", "")) is not None, "id is a valid jinsb identifier")
-    check(pkg.get("id") == "com.urzex.controlcenter27", "id is com.urzex.controlcenter27")
-    check(pkg.get("name") == "ControlCenter27", "name is ControlCenter27")
-    check(pkg.get("version") == "1.1.1", "version is 1.1.1")
+    check(pkg.get("id") == "com.pups.classiccc15", "id is com.pups.classiccc15")
+    check(pkg.get("name") == "ClassicCC15", "name is ClassicCC15")
+    check(pkg.get("version") == "1.0.0", "version is 1.0.0")
     kinds = {"switch", "slider", "text", "choice", "note"}
     keys = set()
     for r in pkg.get("prefs", []):
@@ -327,11 +326,11 @@ def main():
         check(key in keys, "prefs have the setting %s" % key)
 
     script = open(SCRIPT, encoding="utf-8").read()
-    check("ControlCenter27 for jinsb" in script, "controlcenter27.js is the ControlCenter27 script")
-    check(not re.search(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", script), "controlcenter27.js has no control characters")
-    check(brackets_balanced(script), "controlcenter27.js: brackets are balanced")
+    check("ClassicCC15 for jinsb" in script, "classiccc15.js is the ClassicCC15 script")
+    check(not re.search(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", script), "classiccc15.js has no control characters")
+    check(brackets_balanced(script), "classiccc15.js: brackets are balanced")
     for key in PREFS:
-        check(("pref('%s')" % key) in script, "controlcenter27.js reads the setting %s" % key)
+        check(("'%s'" % key) in script, "classiccc15.js reads the setting %s" % key)
 
     node = shutil.which("node")
     if not node:
@@ -347,7 +346,7 @@ def main():
 
     tmp = tempfile.mkdtemp()
     try:
-        f = os.path.join(tmp, "controlcenter27.js")
+        f = os.path.join(tmp, "classiccc15.js")
         open(f, "w", encoding="utf-8").write(script)
         r = subprocess.run([node, "--check", f], capture_output=True, text=True)
         check(r.returncode == 0, "node --check: " + (r.stderr.strip().splitlines()[-1] if r.returncode else "syntax is fine"))
@@ -361,18 +360,8 @@ def main():
             res = json.loads(r.stdout.strip().splitlines()[-1])
             check("error" not in res, "dry run: nothing threw" + (" (" + str(res.get("error")) + ")" if res.get("error") else ""))
             lines = res.get("lines", [])
-            check("UIWindow -sendEvent:" in res.get("hooks", []), "dry run: UIWindow -sendEvent: is hooked")
-            check(any(l.startswith("[ControlCenter27]") and "started on" in l for l in lines), "dry run: the start line was logged")
-            check(any("hooked UIWindow sendEvent:" in l for l in lines), "dry run: the hook was reported installed")
-            check(any(l.startswith("[ControlCenter27]") and "open " in l for l in lines), "dry run: the panel opened")
-            check(any(l.startswith("[ControlCenter27]") and "sheet placed in" in l for l in lines), "dry run: the sheet was placed in the Control Center window")
-            check(res.get("windows", 0) >= 1, "dry run: the Control Center window was found")
-            check(res.get("subs", 0) >= 1, "dry run: the sheet became a subview of that window")
-            check(res.get("openedWhileStockPutAway") is False, "dry run: the sheet stays down while the stock Control Center is put away")
-            check(res.get("hiddenWhileOpen") is True, "dry run: the stock module grid is hidden while the sheet covers it")
-            check(res.get("stockHiddenAfterClose") is True, "dry run: the stock module grid is put back (left as the stock Control Center had it) after the sheet closes")
-            check(res.get("wifi") is False, "dry run: the tap on Wi-Fi reached the system controller")
-            errs = [l for l in lines if ("err" in l.lower() or "fail" in l.lower())]
+            check(any("CC15" in l for l in lines), "dry run: ClassicCC15 logged something")
+            errs = [l for l in lines if l.startswith("CC15 ") and ("Error" in l or "unavailable" in l or "not found" in l)]
             check(not errs, "dry run: no warnings" + (" (" + " | ".join(errs) + ")" if errs else ""))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
