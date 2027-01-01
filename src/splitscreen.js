@@ -83,6 +83,17 @@ function sdmsg(obj, sel, args) {
   } catch (e) {}
   return null;
 }
+function sdmsgs(obj, sel, args) {
+  const a = args || [];
+  const stem = sel.split(":").filter(function (s) { return s.length > 0; }).join("_");
+  const order = sel.indexOf(":") < 0 ? [sel, stem + "_"] : [stem + "_", sel];
+  for (let i = 0; i < order.length; i++) {
+    const m = obj[order[i]];
+    if (typeof m === "function") { try { return m.apply(obj, a); } catch (e) { sdlog("sdmsgs " + order[i] + ": " + e); } }
+  }
+  try { const c = obj.call; if (typeof c === "function") return c.apply(obj, [sel].concat(a)); } catch (e) { sdlog("sdmsgs .call: " + e); }
+  return null;
+}
 // cls("UIView") is an object whose every method (alloc, sharedInstance, ...) is a function that sends the
 // message (jinsb's prelude).
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
@@ -236,22 +247,18 @@ function sceneManager() {
 }
 function sceneFor(sm, bid, sceneID) {
   // the app's own scene: FBSceneManager -sceneWithIdentifier: with the app's bundle id (a scene's
-  // identifier on iOS is its bundle id), our own scene id, or the scene the app itself reports
-  // (-_scene, -scene).
+  // identifier on iOS is its bundle id), or our own scene id.
   const s0 = sdmsg(sm, "sceneWithIdentifier:", [sceneID]);
   if (s0) return s0;
-  let v = null;
-  try { v = sm.sceneWithIdentifier_(bid); } catch (e) { sdlog("sceneWithIdentifier_ threw " + e); }
-  if (v) return v;
-  try { v = sm.sceneWithIdentifier_(sceneID); } catch (e) {}
-  if (v) return v;
+  const s1 = sdmsg(sm, "sceneWithIdentifier:", [bid]);
+  if (s1) return s1;
   return null;
 }
 function appScene(app) {
   if (!app) return null;
   const sels = ["_scene", "scene", "mainScene", "_mainScene"];
   for (let i = 0; i < sels.length; i++) {
-    const s = sdmsg(app, sels[i]);
+    const s = sdmsgs(app, sels[i]);
     if (s) { sdlog("app scene by " + sels[i]); return s; }
   }
   return null;
@@ -306,12 +313,12 @@ function makeHost(slot, bid) {
     if (!scene) scene = appScene(app);
     if (!scene) scene = makeScene(sm, app, bid);
     if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
-    const pm = sdmsg(scene, "uiPresentationManager");
+    const pm = sdmsgs(scene, "uiPresentationManager");
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }
-    const presenter = sdmsg(pm, "createPresenterWithIdentifier:", [sceneID]);
+    const presenter = sdmsgs(pm, "createPresenterWithIdentifier:", [sceneID]);
     if (!presenter) { sdlog(slot + ": no presenter for " + bid); return null; }
-    sdmsg(presenter, "activate");
-    const view = sdmsg(presenter, "presentationView");
+    sdmsgs(presenter, "activate");
+    const view = sdmsgs(presenter, "presentationView");
     if (!view) {
       sdmsg(presenter, "invalidate");
       sdlog(slot + ": no presentation view for " + bid);
