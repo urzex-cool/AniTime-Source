@@ -240,8 +240,11 @@ function sceneFor(sm, bid, sceneID) {
   // (-_scene, -scene).
   const s0 = sdmsg(sm, "sceneWithIdentifier:", [sceneID]);
   if (s0) return s0;
-  const s1 = sdmsg(sm, "sceneWithIdentifier:", [bid]);
-  if (s1) return s1;
+  let v = null;
+  try { v = sm.sceneWithIdentifier_(bid); } catch (e) { sdlog("sceneWithIdentifier_ threw " + e); }
+  if (v) return v;
+  try { v = sm.sceneWithIdentifier_(sceneID); } catch (e) {}
+  if (v) return v;
   return null;
 }
 function appScene(app) {
