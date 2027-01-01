@@ -263,31 +263,27 @@ function teardownHost(slot) {
 
 function makePane(tag) {
   const p = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
-  try { p.call("setTag:", [tag]); } catch (e) {}
-  try { p.setTag_(tag); } catch (e) {}  try { p.call("setBackgroundColor:", [sdwhite(0.12, 0.98)]); } catch (e) {}
-  try { p.setBackgroundColor_(sdwhite(0.12, 0.98)); } catch (e) {}
-  try { p.layer().setCornerRadius_(28); } catch (e) {}
-  try { p.setClipsToBounds_(true); } catch (e) {}
-  try { p.setUserInteractionEnabled_(true); } catch (e) {}
+  sdmsg(p, "setTag:", [tag]);
+  sdmsg(p, "setBackgroundColor:", [sdwhite(0.12, 0.98)]);
+  sdmsg(sdmsg(p, "layer"), "setCornerRadius:", [28]);
+  sdmsg(p, "setClipsToBounds:", [true]);
+  sdmsg(p, "setUserInteractionEnabled:", [true]);
   return p;
 }
 function makeLabel(frame, text, size, white, alpha, align) {
   const l = sdmsg(sdalloc(sdcls("UILabel")), "initWithFrame:", [frame]);
-  try { l.setText_(text); } catch (e) {}
-  try { l.setTextAlignment_(align || 0); } catch (e) {}
-  try { l.call("setTextColor:", [sdwhite(white, alpha)]); } catch (e) {}
-  try { l.setTextColor_(sdwhite(white, alpha)); } catch (e) {}
-  try { l.call("setFont:", [sdfont(size)]); } catch (e) {}
-  try { l.setFont_(sdfont(size)); } catch (e) {}
+  sdmsg(l, "setText:", [text]);
+  sdmsg(l, "setTextAlignment:", [align || 0]);
+  sdmsg(l, "setTextColor:", [sdwhite(white, alpha)]);
+  sdmsg(l, "setFont:", [sdfont(size)]);
   return l;
 }
 function makeFallback(slot, bid) {
   const v = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
-  try { v.call("setBackgroundColor:", [sdwhite(0.10, 0.96)]); } catch (e) {}
-  try { v.setBackgroundColor_(sdwhite(0.10, 0.96)); } catch (e) {}
+  sdmsg(v, "setBackgroundColor:", [sdwhite(0.10, 0.96)]);
   const l = makeLabel([18, 18, 240, 80], nameFor(bid) + "\n" + bid + "\n(no scene yet - open the app once)", 14, 0.62, 0.92, 1);
-  try { l.setNumberOfLines_(0); } catch (e) {}
-  try { v.addSubview_(l); } catch (e) {}
+  sdmsg(l, "setNumberOfLines:", [0]);
+  sdmsg(v, "addSubview:", [l]);
   return v;
 }
 
@@ -300,13 +296,13 @@ function mountSlot(slot) {
   const h = makeHost(slot, s.bid);
   if (h) {
     hosts[slot] = h;
-    try { pane.addSubview_(h.view); } catch (e) {}
+    sdmsg(pane, "addSubview:", [h.view]);
     sdlog(slot + ": hosting " + s.bid + " (private scene)");
     return;
   }
   const fb = makeFallback(slot, s.bid);
   hosts[slot] = { view: fb, presenter: null, fallback: true };
-  try { pane.addSubview_(fb); } catch (e) {}
+  sdmsg(pane, "addSubview:", [fb]);
   sdlog(slot + ": fallback pane for " + s.bid);
 }
 
@@ -330,42 +326,45 @@ function build() {
   try {
     rootWin = sdmsg(sdalloc(sdcls("UIWindow")), "initWithFrame:", [[0, 0, L.W, L.H]]);
     if (!rootWin) { sdlog("UIWindow could not be made"); return; }
-    try { rootWin.setTag_(SD_WINDOW_TAG); } catch (e) {}
-    try { rootWin.call("setWindowLevel:", [1000]); rootWin.setWindowLevel_(1000); } catch (e) {}
-    try { rootWin.call("setBackgroundColor:", [sdwhite(0.03, 0.72)]); rootWin.setBackgroundColor_(sdwhite(0.03, 0.72)); } catch (e) {}
+    sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
+    sdmsg(rootWin, "setWindowLevel:", [1000]);
+    sdmsg(rootWin, "setBackgroundColor:", [sdwhite(0.03, 0.72)]);
+    sdlog("window: tag " + sdmsg(rootWin, "tag") + " subviews " + (rootWin.subviews || []).length);
     container = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
-    try { rootWin.addSubview_(container); } catch (e) {}
+    sdmsg(rootWin, "addSubview:", [container]);
+    sdlog("after addSubview: container subviews " + ((container && container.subviews) || []).length + " root " + ((rootWin && rootWin.subviews) || []).length);
     hideEarlierRuns();
 
     topPane = makePane(SD_TOP_TAG);
     bottomPane = makePane(SD_BOTTOM_TAG);
-    try { container.addSubview_(topPane); } catch (e) {}
-    try { container.addSubview_(bottomPane); } catch (e) {}
+    sdmsg(container, "addSubview:", [topPane]);
+    sdmsg(container, "addSubview:", [bottomPane]);
+    sdlog("after panes: container subviews " + ((container && container.subviews) || []).length);
 
     if ((prefSnap || readPrefs()).divider) {
       divider = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.gap]]);
-      try { divider.setTag_(SD_DIVIDER_TAG); } catch (e) {}
-      try { divider.call("setBackgroundColor:", [sdwhite(0.04, 0.94)]); divider.setBackgroundColor_(sdwhite(0.04, 0.94)); } catch (e) {}
-      try { divider.setUserInteractionEnabled_(true); } catch (e) {}
+      sdmsg(divider, "setTag:", [SD_DIVIDER_TAG]);
+      sdmsg(divider, "setBackgroundColor:", [sdwhite(0.04, 0.94)]);
+      sdmsg(divider, "setUserInteractionEnabled:", [true]);
       const g = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[(L.W - 44) / 2, Math.max(0, (L.gap - 5) / 2), 44, Math.min(5, L.gap)]]);
-      try { g.setTag_(SD_GRABBER_TAG); } catch (e) {}
-      try { g.call("setBackgroundColor:", [sdwhite(0.62, 0.90)]); g.setBackgroundColor_(sdwhite(0.62, 0.90)); } catch (e) {}
-      try { g.setUserInteractionEnabled_(false); } catch (e) {}
-      try { g.layer().setCornerRadius_(2.5); } catch (e) {}
-      try { divider.addSubview_(g); } catch (e) {}
-      try { container.addSubview_(divider); } catch (e) {}
+      sdmsg(g, "setTag:", [SD_GRABBER_TAG]);
+      sdmsg(g, "setBackgroundColor:", [sdwhite(0.62, 0.90)]);
+      sdmsg(g, "setUserInteractionEnabled:", [false]);
+      sdmsg(sdmsg(g, "layer"), "setCornerRadius:", [2.5]);
+      sdmsg(divider, "addSubview:", [g]);
+      sdmsg(container, "addSubview:", [divider]);
     }
 
     restoreBtn = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 210, 40]]);
-    try { restoreBtn.setTag_(SD_RESTORE_TAG); } catch (e) {}
-    try { restoreBtn.call("setBackgroundColor:", [sdwhite(0.95, 1)]); restoreBtn.setBackgroundColor_(sdwhite(0.95, 1)); } catch (e) {}
-    try { restoreBtn.layer().setCornerRadius_(20); } catch (e) {}
-    try { restoreBtn.setUserInteractionEnabled_(true); } catch (e) {}
+    sdmsg(restoreBtn, "setTag:", [SD_RESTORE_TAG]);
+    sdmsg(restoreBtn, "setBackgroundColor:", [sdwhite(0.95, 1)]);
+    sdmsg(sdmsg(restoreBtn, "layer"), "setCornerRadius:", [20]);
+    sdmsg(restoreBtn, "setUserInteractionEnabled:", [true]);
     restoreLabel = makeLabel([0, 0, 210, 40], "Restore second window", 15, 0.08, 1, 1);
-    try { restoreBtn.addSubview_(restoreLabel); } catch (e) {}
-    try { container.addSubview_(restoreBtn); } catch (e) {}
+    sdmsg(restoreBtn, "addSubview:", [restoreLabel]);
+    sdmsg(container, "addSubview:", [restoreBtn]);
 
-    try { rootWin.setHidden_(false); } catch (e) {}
+    sdmsg(rootWin, "setHidden:", [false]);
     mountSlot("top");
     mountSlot("bottom");
     applyLayout();
