@@ -195,6 +195,16 @@ switch off and on).
 
 ## ClassicCC16 (the iOS 16 look for Control Center)
 
+The native Theos project lives in [`ClassicCC16/`](ClassicCC16) (`Tweak.x`, `Makefile`,
+`ClassicCC16.plist`, `control`, `README.md`): a MobileSubstrate tweak for SpringBoard that removes the
+Liquid Glass shaders from `CABackdropLayer -setFilters:`, tints the slider glyphs monochrome and rounds
+the tiles, buttons and sliders (`cornerCurve = continuous`, 18 pt tiles, 22 pt sliders). Build it with
+`make package` in a Theos setup; it is not part of the jinsb source.
+
+The jinsb script version stays in the source as well (`src/ios16cc.js` + `src/ios16cc.json`, package
+`com.urzex.classiccc16` in `repo.json` / `stable.json`); it is kept so the source still carries the
+tweak as a script, and its checks (`src/cc16_check.py`) are unchanged.
+
 **ClassicCC16** (`com.urzex.classiccc16`) restyles the stock Control Center towards iOS 16 —
 `src/ios16cc.js` + `src/ios16cc.json`.
 
@@ -218,6 +228,7 @@ stand-ins for the bridge (the five hooks, the restyle pass, the log lines).
 ## Repository
 
 ```
+ClassicCC16/               the native Theos tweak (Tweak.x, Makefile, ClassicCC16.plist, control, README.md)
 src/
   tweak.template.js        the script (the one file to edit)
   tweak.js                 the script with the sprites in it (written by make_payload.py)
