@@ -251,6 +251,32 @@ Settings: `showInIsland`, `glassAlpha`, `borderWidth`, `glowEnabled`, `glowStren
 `src/gi_check.py` is its check: the manifest, `node --check`, plain ASCII, and a dry run against
 stand-ins for the bridge (the four hooks, the log lines).
 
+## StatusPill (the status bar battery widget and VPN badge)
+
+**StatusPill** (`com.urzex.statuspill`) draws a compact battery widget in the right corner of the status
+bar, with a VPN badge beside the clock or the widget — `src/statuspill.js` + `src/statuspill.json`.
+
+* **The widget.** A compact `UIWindow` (44 × 44 pt, scaled by `scale`) at window level 1001, above the
+  status bar window: an open U-shaped battery progress arc (`CAShapeLayer` + `UIBezierPath`, gray track
+  with `showTrackGray`) around a dark vertical capsule (`#1C1C1E`, `alpha = 0.96`). Inside the capsule:
+  the `wifi` SF Symbol (or `wifi.slash`), five cellular signal dots, and the bold battery percentage.
+  The arc is green `#34C759`, amber at 30 % or below and red at 15 % or below.
+* **The VPN badge.** A second compact window (33 × 16 pt, level 1001) with a rounded outlined `VPN`
+  label, shown while VPN is active and hidden otherwise (`showVpn`). With `vpnPosition = "time"` it sits
+  at `vpnOffsetX`, `offsetY + 13`; with `"pill"` it sits left of the StatusPill.
+* **The data.** Battery from `UIDevice.currentDevice` (`batteryLevel`, `batteryState`), Wi-Fi from
+  `SBWiFiManager.sharedInstance` (`isAssociated` / `wiFiEnabled`), signal from
+  `SBTelephonyManager.sharedTelephonyManager.signalStrengthBars`, VPN from `SBTelephonyManager`,
+  `NEVPNManager.sharedManager.connection.status` and the status bar's `VPN` label. Every system call is
+  guarded by `respondsToSelector:`; the refresh timer runs every 5 seconds and stops when switched off.
+* **The hook.** `STUIStatusBar_Wrapper -layoutSubviews` hides only the compact right-hand status bar
+  items (`alpha = 0`) while `hideSystemRight` is on; the clock on the left is left alone. Switching the
+  tweak off restores them and hides both windows.
+
+Settings: `offsetX`, `offsetY`, `scale`, `hideSystemRight`, `showTrackGray`, `showVpn`, `vpnPosition`,
+`vpnOffsetX`. `src/sp_check.py` is its check: the manifest, plain ASCII, balanced brackets, `node --check`,
+and a dry run against stand-ins for the bridge (the hook, both windows and the log lines).
+
 ## Repository
 
 ```
@@ -275,6 +301,9 @@ src/
   glassisland.js           GlassIsland for jinsb (glass Dynamic Island with notifications): the script
   glassisland.json         its package (prefs: showInIsland, glassAlpha, borderWidth, glowEnabled, glowStrength, compactBanners)
   gi_check.py              the checks for GlassIsland (manifest, syntax, a dry run)
+  statuspill.js            StatusPill for jinsb (status bar battery widget and VPN badge): the script
+  statuspill.json          its package (prefs: offsetX, offsetY, scale, hideSystemRight, showTrackGray, showVpn, vpnPosition, vpnOffsetX)
+  sp_check.py              the checks for StatusPill (manifest, ASCII, brackets, syntax, a dry run)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)

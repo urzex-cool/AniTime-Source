@@ -21,9 +21,11 @@ def main():
     cc16['script'] = open(os.path.join(HERE, 'ios16cc.js'), encoding='utf-8').read()
     gi = json.load(open(os.path.join(HERE, 'glassisland.json'), encoding='utf-8'))
     gi['script'] = open(os.path.join(HERE, 'glassisland.js'), encoding='utf-8').read()
+    sp = json.load(open(os.path.join(HERE, 'statuspill.json'), encoding='utf-8'))
+    sp['script'] = open(os.path.join(HERE, 'statuspill.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo, ClassicCC16, GlassIsland for jinsb",
-            "packages": [dict(pkg, script=script), cc, sb, ca, ss, cc16, gi]}
+            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo, ClassicCC16, GlassIsland, StatusPill for jinsb",
+            "packages": [dict(pkg, script=script), cc, sb, ca, ss, cc16, gi, sp]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     open(os.path.join(ROOT, "tweak.built.js"), "w", encoding="utf-8").write(script)
