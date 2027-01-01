@@ -5,6 +5,7 @@
 #   https://<owner>.github.io/<repo>/stable.json     the released source (what you paste in jinsb)
 #   https://<owner>.github.io/<repo>/beta.json       the development source: the same packages, marked
 #   https://<owner>.github.io/<repo>/repo.json       the name jinsb's own template gives it
+#   https://<owner>.github.io/<repo>/cc15.json       ClassicCC15 alone (com.pups.classiccc15), nothing else
 #
 # plus index.html, which shows the address to copy. Run by the workflow (or by src/fetcher.py).
 import json, os, shutil, sys
@@ -34,6 +35,7 @@ Center instead of the stock one, by Pups).</p>
 <a href="stable.json">stable.json</a> &middot;
 <a href="beta.json">beta.json</a> &middot;
 <a href="repo.json">repo.json</a></p>
+<p>And <a href="cc15.json">cc15.json</a>: ClassicCC15 alone, nothing else.</p>
 """
 
 def main():
@@ -49,6 +51,15 @@ def main():
     beta["description"] = "Development channel of " + repo.get("description", "")
     for name, doc in (("stable.json", stable), ("beta.json", beta), ("repo.json", repo)):
         json.dump(doc, open(os.path.join(PAGES, name), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    # cc15.json: ClassicCC15 alone, as a source of its own (id com.pups.classiccc15): the same script the
+    # ControlCenter27 package carries, for whoever wants only that tweak
+    solo = dict([p for p in repo.get("packages", []) if p.get("id") == "com.urzex.controlcenter27"] or [{}])
+    if solo.get("script"):
+        solo.update({"id": "com.pups.classiccc15", "name": "ClassicCC15", "author": "Pups"})
+        json.dump({"name": "Pups CC15",
+                   "description": "ClassicCC15: Пункт управления iOS 15 для jinsb",
+                   "packages": [solo]},
+                  open(os.path.join(PAGES, "cc15.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     # the address the served index.html lives at: the workflow passes it in
     url = os.environ.get("SOURCE_URL") or "https://<owner>.github.io/<repo>/stable.json"
     open(os.path.join(PAGES, "index.html"), "w", encoding="utf-8").write(INDEX % url)

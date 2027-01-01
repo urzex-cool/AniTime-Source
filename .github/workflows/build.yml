@@ -58,6 +58,7 @@ jobs:
           test -s repo.json
           test -s build/pages/stable.json
           test -s build/pages/repo.json
+          test -s build/pages/cc15.json
           python3 -c "import json; a=json.load(open('build/pages/stable.json')); b=json.load(open('build/pages/repo.json')); assert a['packages']==b['packages'], 'stable.json and repo.json differ'; print('stable.json == repo.json (packages)')"
       - uses: actions/upload-pages-artifact@v3
         with:

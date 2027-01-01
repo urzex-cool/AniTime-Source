@@ -314,7 +314,8 @@ def main():
     # the script as the app gets it; for the template, the marker is made harmless
     runnable = script.replace("@@PAYLOAD@@", '{frames:{}}') if is_template else script
 
-    # ---- the published folder (when it has been built): the three names carry the same packages
+    # ---- the published folder (when it has been built): the three names carry the same packages, plus
+    # cc15.json (ClassicCC15 alone) and index.html
     pages = os.path.join(ROOT, "build", "pages")
     if os.path.isdir(pages):
         docs = {}
@@ -328,6 +329,14 @@ def main():
                 if other in docs:
                     check(docs[other].get("packages") == docs["stable.json"]["packages"], "%s carries the same packages as stable.json" % other)
         check(os.path.exists(os.path.join(pages, "index.html")), "build/pages/index.html is there")
+        # cc15.json is the ClassicCC15 tweak alone, under its own id, for whoever wants only that tweak
+        c15 = os.path.join(pages, "cc15.json")
+        check(os.path.exists(c15), "build/pages/cc15.json is there")
+        if os.path.exists(c15):
+            d = json.load(open(c15, encoding="utf-8"))
+            pk = (d.get("packages") or [{}])[0]
+            check(pk.get("id") == "com.pups.classiccc15" and pk.get("name") == "ClassicCC15", "cc15.json: ClassicCC15 (com.pups.classiccc15)")
+            check(bool(pk.get("script")) and "ClassicCC15 for jinsb" in pk["script"], "cc15.json: carries the ClassicCC15 script")
     else:
         print("  note  build/pages is not built here: the Pages folder is checked by the build workflow")
 
