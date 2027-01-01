@@ -258,6 +258,7 @@ function makeHost(slot, bid) {
     if (!sm) { sdlog("FBSceneManager is not here"); return null; }
     const sceneID = "com.jinsb.splitscreen.host." + slot + "." + bid;
     const scene = sceneFor(sm, bid, sceneID);
+    sdlog(slot + ": scene " + (scene ? "found" : "missing") + " (direct " + (sdmsg(sm, "sceneWithIdentifier:", [bid]) ? "y" : "n") + ", own " + (sdmsg(sm, "sceneWithIdentifier:", [sceneID]) ? "y" : "n") + ")");
     if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
     const pm = sdmsg(scene, "uiPresentationManager");
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }

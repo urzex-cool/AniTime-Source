@@ -125,7 +125,7 @@ function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; return C; 
 const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
-    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; return bid && APPS[bid] ? wrap(sceneFor(bid)) : null; },
+    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; return bid && APPS[bid] ? sceneFor(bid) : null; },
     scenes: () => { const arr = Object.keys(SCENES).map((k) => wrap(SCENES[k])); return { count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
   }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
