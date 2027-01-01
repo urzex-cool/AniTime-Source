@@ -140,6 +140,7 @@ const SD_CLASSES = {
   UIColor: { call: (sel, a, b) => wrap({ sel: sel, white: a, alpha: b }) },
   UIFont: { call: (sel, size) => wrap({ sel: sel, size: size }) }
 };
+"""
 
 TESTS = r"""
 const problems = [];
