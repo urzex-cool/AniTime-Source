@@ -253,6 +253,38 @@ function appScene(app) {
   }
   return null;
 }
+// Makes a scene the iOS way when the app has none yet: FBApplicationUpdateScenesTransaction, then the
+// scene of the app from -scenes (count/objectAtIndex:) by its identifier (the bundle id).
+function sceneByIdentifier(sm, bid) {
+  try {
+    const set = sdmsg(sm, "scenes");
+    if (!set) return null;
+    let n = 0;
+    try { n = Number(sdmsg(set, "count")); } catch (e) { n = 0; }
+    for (let i = 0; i < n; i++) {
+      const s = sdmsg(set, "objectAtIndex:", [i]);
+      if (!s) continue;
+      let id = "";
+      try { id = String(sdmsg(s, "identifier") || ""); } catch (e) {}
+      if (id === bid) return s;
+    }
+  } catch (e) { sdlog("sceneByIdentifier: " + e); }
+  return null;
+}
+function makeScene(sm, app, bid) {
+  try {
+    const C = sdcls("FBApplicationUpdateScenesTransaction");
+    if (!C) return null;
+    const t = sdmsg(C, "transaction");
+    if (!t) return null;
+    sdmsg(t, "setApplication:", [app]);
+    sdmsg(t, "updateSceneWithIdentifier:", [bid]);
+    sdmsg(t, "begin");
+    sdmsg(t, "synchronize");
+    sdlog("made a scene for " + bid);
+  } catch (e) { sdlog("makeScene: " + e); }
+  return sceneByIdentifier(sm, bid);
+}
 // Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
 // (requesterIdentifier com.jinsb.splitscreen.host), its presentation view.
 function makeHost(slot, bid) {
@@ -269,6 +301,7 @@ function makeHost(slot, bid) {
     const sceneID = "com.jinsb.splitscreen.host." + slot + "." + bid;
     let scene = sceneFor(sm, bid, sceneID);
     if (!scene) scene = appScene(app);
+    if (!scene) scene = makeScene(sm, app, bid);
     if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
     const pm = sdmsg(scene, "uiPresentationManager");
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }

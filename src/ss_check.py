@@ -128,6 +128,7 @@ const SD_CLASSES = {
     sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; return bid && APPS[bid] ? sceneFor(bid) : null; },
     scenes: () => { const arr = Object.keys(SCENES).map((k) => wrap(SCENES[k])); return { count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
   }) },
+  FBApplicationUpdateScenesTransaction: { transaction: () => wrap({ setApplication_: () => {}, updateSceneWithIdentifier_: (bid) => { sceneFor(bid); }, begin: () => {}, synchronize: () => {} }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
   NSUserDefaults: { standardUserDefaults: () => wrap({
     setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
