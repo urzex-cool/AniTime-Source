@@ -1,12 +1,14 @@
 // ======================================================================
-// GlassIsland v1.2.2 for jinsb (iOS 27.0 - 27.2.x)
-// Fixes from live screenshots:
-//   - Hides/removes added glass view when island collapses so no dark
-//     blob hangs under the compact pill
-//   - Adds a safe ONE-TIME class/layer dump when expanded so jinsb logs
-//     show which exact nested iOS 27.2 view/layer paints the black fill
-//   - Keeps native UIGlassEffect (clear/regular) + UIBlurEffect fallback
-//   - Keeps notifications morphed into the island with app-colored glow
+// GlassIsland v1.2.3 for jinsb (iOS 27.0 - 27.2.x)
+// Fixes from live v1.2.2 log & screenshots:
+//   - Confirmed UIGlassEffect=true on iOS 27.2
+//   - Confirmed _SBSystemAperturePlatterView does not exist; real view is
+//     _SBSystemApertureContentBorderView (370x197 opaque=true)
+//   - Stops inserting UIGlassEffect into SAUIElementView (fixes clipped
+//     progress bar / controls inside the expanded music player)
+//   - Clears _SBSystemApertureContentBorderView opaque black background
+//   - Logs SBSystemApertureContainerView superview and layer sublayers
+//     once on expand to spot any remaining black shape layer
 //   - Plain ASCII only, hooks install immediately
 // ======================================================================
 
@@ -62,6 +64,22 @@ function giMsg(obj, sel, args) {
     if (typeof c === "function") return c.apply(obj, [sel].concat(a));
   } catch (e) {}
   return null;
+}
+
+function giClassName(obj) {
+  if (!obj) return "nil";
+  try {
+    const desc = String(giMsg(obj, "description") || "");
+    return desc.split(":")[0].replace("<", "").trim() || "Unknown";
+  } catch (e) {
+    return "Unknown";
+  }
+}
+
+function giSizeStr(view) {
+  const b = giMsg(view, "bounds");
+  if (!b || b.length < 4) return "?";
+  return Math.round(giNum(b[2], 0)) + "x" + Math.round(giNum(b[3], 0));
 }
 
 function giWhite(w, a) {
@@ -121,30 +139,72 @@ function giRemoveGlassBackdrop(view) {
   } catch (e) {}
 }
 
-function giDumpTreeOnce(view, depth, maxDepth) {
-  if (!view || depth > maxDepth) return;
+function giDumpLayerOnce(label, view) {
   try {
-    const pad = new Array(depth + 1).join("  ");
-    const desc = String(giMsg(view, "description") || "");
-    const clsPart = desc.split(":")[0].replace("<", "");
-    const b = giMsg(view, "bounds");
-    const sizeStr = (b && b.length >= 4)
-      ? Math.round(giNum(b[2], 0)) + "x" + Math.round(giNum(b[3], 0))
-      : "?";
-    const opq = giMsg(view, "isOpaque");
-    giLog("TREE " + pad + clsPart + " " + sizeStr + " opaque=" + opq);
+    const layer = giMsg(view, "layer");
+    if (!layer) return;
+    const bg = giMsg(layer, "backgroundColor");
+    const sublayers = giMsg(layer, "sublayers");
+    let parts = [];
+    if (Array.isArray(sublayers)) {
+      const max = Math.min(sublayers.length, 6);
+      for (let i = 0; i < max; i++) {
+        parts.push(giClassName(sublayers[i]));
+      }
+    }
+    giLog("LAYER " + label + " cls=" + giClassName(layer) + " hasBg=" + !!bg + " subs=[" + parts.join(",") + "]");
+  } catch (e) {}
+}
 
-    const subs = giMsg(view, "subviews");
-    if (!Array.isArray(subs)) return;
-    const limit = Math.min(subs.length, 8);
-    for (let i = 0; i < limit; i++) {
-      giDumpTreeOnce(subs[i], depth + 1, maxDepth);
+function giDumpContextOnce(view) {
+  if (giDumpedExpanded) return;
+  giDumpedExpanded = true;
+  try {
+    giDumpLayerOnce("Container", view);
+    const sup = giMsg(view, "superview");
+    if (sup) {
+      giLog("SUPERVIEW " + giClassName(sup) + " " + giSizeStr(sup) + " opaque=" + giMsg(sup, "isOpaque"));
+      const supSubs = giMsg(sup, "subviews");
+      if (Array.isArray(supSubs)) {
+        const limit = Math.min(supSubs.length, 8);
+        for (let i = 0; i < limit; i++) {
+          const s = supSubs[i];
+          giLog("  SUP_SUB " + giClassName(s) + " " + giSizeStr(s) + " opaque=" + giMsg(s, "isOpaque"));
+        }
+      }
+      giDumpLayerOnce("Superview", sup);
+    }
+    const borders = views("_SBSystemApertureContentBorderView") || [];
+    for (let i = 0; i < Math.min(borders.length, 2); i++) {
+      giLog("BORDER[" + i + "] " + giSizeStr(borders[i]) + " opaque=" + giMsg(borders[i], "isOpaque"));
+      giDumpLayerOnce("Border" + i, borders[i]);
+    }
+  } catch (e) {}
+}
+
+function giClearBorderView(view) {
+  if (!view) return;
+  try {
+    const b = giMsg(view, "bounds");
+    if (!b || b.length < 4) return;
+    const w = giNum(b[2], 0);
+    const h = giNum(b[3], 0);
+    // Only clear when expanded; leave compact Dynamic Island black
+    if (w < 200 || h < 70) return;
+
+    const clear = giClear();
+    giMsg(view, "setOpaque:", [false]);
+    giMsg(view, "setBackgroundColor:", [clear]);
+    const layer = giMsg(view, "layer");
+    if (layer) {
+      giMsg(layer, "setBackgroundColor:", [null]);
+      giMsg(layer, "setOpaque:", [false]);
     }
   } catch (e) {}
 }
 
 function giClearInnerOpaqueBackgrounds(view) {
-  // Clear large opaque background platters up to 2 levels deep (fast, skips tiny icons)
+  // Clear large opaque background platters up to 2 levels deep
   try {
     const clear = giClear();
     const vb = giMsg(view, "bounds");
@@ -167,7 +227,10 @@ function giClearInnerOpaqueBackgrounds(view) {
           giMsg(sub, "setOpaque:", [false]);
           giMsg(sub, "setBackgroundColor:", [clear]);
           const sl = giMsg(sub, "layer");
-          if (sl) giMsg(sl, "setBackgroundColor:", [null]);
+          if (sl) {
+            giMsg(sl, "setBackgroundColor:", [null]);
+            giMsg(sl, "setOpaque:", [false]);
+          }
           clearLevel(sub, depth + 1);
         }
       }
@@ -214,14 +277,13 @@ function giEnsureGlassBackdrop(view, alpha) {
     if (!bounds || bounds.length < 4) return;
     const w = giNum(bounds[2], 0);
     const h = giNum(bounds[3], 0);
-    if (w < 140 || h < 70) {
+    if (w < 200 || h < 70) {
       giRemoveGlassBackdrop(view);
       return;
     }
 
-    if (!giDumpedExpanded && w >= 280 && h >= 120) {
-      giDumpedExpanded = true;
-      giDumpTreeOnce(view, 0, 3);
+    if (w >= 280 && h >= 120) {
+      giDumpContextOnce(view);
     }
 
     giMsg(view, "setOpaque:", [false]);
@@ -305,7 +367,6 @@ function giStyleIslandView(view) {
     if (!bounds || bounds.length < 4) return;
     const w = giNum(bounds[2], 0);
     const h = giNum(bounds[3], 0);
-    // Remove glass cleanly whenever the island collapses back to compact pill
     if (w < 200 || h < 70) {
       giRemoveGlassBackdrop(view);
       if (!giGlowActive) {
@@ -328,9 +389,7 @@ function giPulseIslandGlow(rgb) {
   giGlowActive = true;
 
   const islandClasses = [
-    "SBSystemApertureContainerView",
-    "SAUIElementView",
-    "_SBSystemAperturePlatterView"
+    "SBSystemApertureContainerView"
   ];
   const color = giRGB(rgb[0], rgb[1], rgb[2], 0.94);
 
@@ -430,14 +489,9 @@ function giInstallHooks() {
     giStyleIslandView(self);
   });
 
-  giHookSafe("_SBSystemAperturePlatterView", "layoutSubviews", function (self, orig) {
+  giHookSafe("_SBSystemApertureContentBorderView", "layoutSubviews", function (self, orig) {
     orig();
-    giStyleIslandView(self);
-  });
-
-  giHookSafe("SAUIElementView", "layoutSubviews", function (self, orig) {
-    orig();
-    giStyleIslandView(self);
+    if (giEnabled) giClearBorderView(self);
   });
 
   giHookSafe("NCNotificationShortLookView", "layoutSubviews", function (self, orig) {
@@ -445,7 +499,7 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v1.2.2 hooks ready");
+  giLog("v1.2.3 hooks ready");
 }
 
 giInstallHooks();
@@ -460,8 +514,7 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v1.2.2 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
-  " SBSystemApertureContainerView=" + !!giCls("SBSystemApertureContainerView") +
-  " Platter=" + !!giCls("_SBSystemAperturePlatterView") +
-  " SAUIElementView=" + !!giCls("SAUIElementView") +
-  " NCNotificationShortLookView=" + !!giCls("NCNotificationShortLookView"));
+giLog("v1.2.3 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
+  " Container=" + !!giCls("SBSystemApertureContainerView") +
+  " Border=" + !!giCls("_SBSystemApertureContentBorderView") +
+  " Banner=" + !!giCls("NCNotificationShortLookView"));

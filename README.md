@@ -230,13 +230,13 @@ stand-ins for the bridge (the hooks, the restyle pass, the log lines).
 **GlassIsland** (`com.urzex.glassisland`) gives the Dynamic Island a frosted glass look and pulls
 incoming notification banners into it — `src/glassisland.js` + `src/glassisland.json`.
 
-* **The island.** `SBSystemApertureContainerView`, `_SBSystemAperturePlatterView` and
-  `SAUIElementView` get a translucent backdrop (tagged, made once), a thin border and the
-  `continuous` corner curve; `glassAlpha` and `borderWidth` set how strong they are. The backdrop is
-  the system's own Liquid Glass (`UIGlassEffect`, style clear, then regular) when the build has it —
-  kept at alpha 1.0 so its refraction and specular rim show — and `UIBlurEffect` (ultra thin
-  material dark) otherwise; the opaque direct subviews of the expanded island are cleared so the
-  icons and the wallpaper show through.
+* **The island.** `SBSystemApertureContainerView` gets a translucent backdrop (tagged, made once), a
+  thin border and the `continuous` corner curve; `glassAlpha` and `borderWidth` set how strong they
+  are. The backdrop is the system's own Liquid Glass (`UIGlassEffect`, style clear, then regular) when
+  the build has it — kept at alpha 1.0 so its refraction and specular rim show — and `UIBlurEffect`
+  (ultra thin material dark) otherwise; the opaque subviews of the expanded island, including
+  `_SBSystemApertureContentBorderView`, are cleared so the icons and the wallpaper show through. The
+  glass is removed again when the island collapses back to the compact pill.
 * **The banners.** `NCNotificationShortLookView`'s `-layoutSubviews` moves a banner into a compact
   pill at `y = 11`, capped in height, and gives it the same glass and border; with `showInIsland` off
   it only lifts it under the island (`compactBanners`).
