@@ -147,7 +147,7 @@ function listOf(x) {
   if (!x) return [];
   try { if (x.allObjects) x = x.allObjects(); } catch (e) {}
   if (x && x.length !== undefined) return x;
-  try { if (x.count) { const n = Number(x.count()); const out = []; for (let i = 0; i < n; i++) { const o = x.objectAtIndex_(i); if (o) out.push(o); } return out; } } catch (e) {}
+  try { if (typeof x.count === "function" && typeof x.objectAtIndex_ === "function") { const n = Number(x.count()); const out = []; for (let i = 0; i < n; i++) { const o = x.objectAtIndex_(i); if (o) out.push(o); } return out; } } catch (e) {}
   return [];
 }
 // jinsb gives a new JS wrapper for one object every time it crosses the bridge; -isEqual: is
