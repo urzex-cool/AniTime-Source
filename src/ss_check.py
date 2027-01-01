@@ -290,7 +290,10 @@ def main():
 
     script = open(os.path.join(HERE, "splitscreen.js"), encoding="utf-8").read()
     check("SplitScreen Duo for jinsb" in script, "splitscreen.js is the SplitScreen Duo script")
-    check(not re.search(r"[^\x00-\x7F]", script), "splitscreen.js is plain ASCII")
+    # the script is UTF-8 text (its labels are Russian, with a few symbols); a file that is not
+    # valid UTF-8 would still decode here, so check the characters as they were written
+    script.encode("utf-8")
+    check(not script.startswith("\ufeff") and "\ufffd" not in script, "splitscreen.js is clean UTF-8 text")
 
     node = shutil.which("node")
     if not node:
