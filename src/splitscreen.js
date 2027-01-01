@@ -232,9 +232,7 @@ function restoreSession() {
 
 function sceneManager() {
   const c = sdcls("FBSceneManager");
-  const v = c ? sdmsg(c, "sharedInstance") : null;
-  sdlog("sceneManager: cls " + (!!c) + " value " + (v ? typeof v : String(v)) + (v ? " proto " + (Object.getPrototypeOf(v) === Object.prototype ? "object" : "other") + " keys " + Object.keys(v).join(",") : ""));
-  return v;
+  return c ? sdmsg(c, "sharedInstance") : null;
 }
 function sceneFor(sm, bid, sceneID) {
   // the app's own scene first: FBSceneManager -sceneWithIdentifier: with the app's bundle id (a
@@ -243,18 +241,6 @@ function sceneFor(sm, bid, sceneID) {
   if (s0) return s0;
   const s1 = sdmsg(sm, "sceneWithIdentifier:", [bid]);
   if (s1) return s1;
-  const set = sdmsg(sm, "scenes");
-  let all = [];
-  try { all = listOf(set); } catch (e) { sdlog("listOf(scenes): " + e); }
-  sdlog("scenes: " + (set ? typeof set + " len " + typeof set.length + " allObjects " + typeof set.allObjects + " count " + typeof set.count : String(set)) + " -> " + all.length);
-  if (!all.length && set) {
-    try { if (typeof set.allObjects === "function") { const o = set.allObjects(); sdlog("allObjects(): " + typeof o + " " + (o && o.length)); if (o && o.length !== undefined) all = o; } } catch (e) { sdlog("allObjects: " + e); }
-    try { if (!all.length && typeof set.count === "function") { const n = Number(set.count()); sdlog("count() " + n); for (let i = 0; i < n; i++) { const o = typeof set.objectAtIndex_ === "function" ? set.objectAtIndex_(i) : null; if (o) all.push(o); } } } catch (e) { sdlog("count: " + e); }
-  }
-  for (let i = 0; i < all.length; i++) {
-    const id = String(sdmsg(all[i], "identifier") || "");
-    if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return all[i];
-  }
   return null;
 }
 // Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
