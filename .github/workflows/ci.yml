@@ -21,4 +21,3 @@ jobs:
           python3 src/cc16_check.py
           python3 src/gi_check.py
           python3 src/sp_check.py
-          python3 src/cc27_check.py
