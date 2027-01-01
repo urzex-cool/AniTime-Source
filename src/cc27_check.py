@@ -131,7 +131,8 @@ function __send(st, s, a) {
   if (sel === 'phase') return st.phase;
   if (sel === 'locationInWindow') return [st.x, st.y];
   return undefined;
-}const KNOWN = ["UIWindow", "UIView", "UILabel", "UIImageView", "UIImage", "UIScreen", "UIColor", "UIFont",
+}
+const KNOWN = ["UIWindow", "UIView", "UILabel", "UIImageView", "UIImage", "UIScreen", "UIColor", "UIFont",
   "UIVisualEffectView", "UIBlurEffect", "UIScrollView", "UIApplication", "UIBezierPath", "CAShapeLayer",
   "CABasicAnimation", "CAMediaTimingFunction", "UIImpactFeedbackGenerator", "AVAudioSession",
   "SBWiFiManager", "SBBluetoothController", "SBAirplaneModeController", "SBTelephonyManager",
