@@ -102,8 +102,7 @@ function sdmake(clsName, frame) {
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
 // sdmake is the way to make a view; sdmk/sdmkOld stay for the debug build only.
 function sdmk(clsName, frame) {
-  const v = sdmake(clsName, frame);
-  return v;
+  return sdmake(clsName, frame);
 }
 function sdmkOld(clsName, frame) {
   const C = sdcls(clsName);
@@ -376,13 +375,6 @@ function build() {
   const L = metrics();
   try {
     rootWin = sdmk("UIWindow", [0, 0, L.W, L.H]);
-    if (!rootWin) {
-      const CC = sdcls("UIWindow");
-      let ks = ""; try { ks = Object.keys(CC).join(","); } catch (e) {}
-      sdlog("UIWindow class: null=" + (!CC) + " alloc=" + typeof (CC && CC.alloc) + " call=" + typeof (CC && CC.call) + " keys " + ks);
-      let aa = null; try { aa = CC.alloc(); } catch (e) { sdlog("alloc(): " + e); }
-      sdlog("alloc(): " + (aa ? typeof aa : String(aa)) + " keys " + Object.keys(aa || {}).join(","));
-    }
     if (!rootWin) { sdlog("UIWindow could not be made"); return; }
     sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
     sdmsg(rootWin, "setWindowLevel:", [1000]);
