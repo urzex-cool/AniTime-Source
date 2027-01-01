@@ -69,8 +69,8 @@ function __send(cls, s, a) {
   if (s === 'cornerRadius') return 28;
   return host(s);
 }
-const KNOWN = ["SBSystemApertureContainerView", "_SBSystemAperturePlatterView", "SAUIElementView",
-  "NCNotificationShortLookView", "UIBlurEffect", "UIVisualEffectView", "UIColor", "UIView"];
+const KNOWN = ["SBSystemApertureContainerView", "_SBSystemApertureContentBorderView", "SAUIElementView",
+  "NCNotificationShortLookView", "UIBlurEffect", "UIGlassEffect", "UIVisualEffectView", "UIColor", "UIView"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return [host(n)]; }
@@ -161,9 +161,11 @@ def main():
         else:
             res = json.loads(r.stdout.strip().splitlines()[-1])
             names = [h.split(" -")[0] for h in res["hooks"]]
-            for clsName in ("SBSystemApertureContainerView", "_SBSystemAperturePlatterView",
-                            "SAUIElementView", "NCNotificationShortLookView"):
+            for clsName in ("SBSystemApertureContainerView", "_SBSystemApertureContentBorderView",
+                            "NCNotificationShortLookView"):
                 check(clsName in names, "dry run: %s -layoutSubviews is hooked" % clsName)
+            for clsName in ("SAUIElementView", "_SBSystemAperturePlatterView"):
+                check(clsName not in names, "dry run: %s is left to the system" % clsName)
             check(any(l.startswith("[GlassIsland]") and " loaded:" in l for l in res["lines"]),
                   "dry run: the start line was logged")
             check(any("hooks ready" in l for l in res["lines"]), "dry run: the hooks were reported ready")
