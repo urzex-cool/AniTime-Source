@@ -104,15 +104,19 @@ const SD_LOG = [];
 function sdlog(s) { SD_LOG.push(String(s)); LOGS.push("[sd] " + s); }
 function sceneFor(bid) {
   // the stand-in: a scene for every app that was opened (APPS), made when first asked for
+  problems.push("sceneFor " + bid + " app " + (!!APPS[bid]));
   if (!APPS[bid]) return null;
   if (!Object.prototype.hasOwnProperty.call(SCENES, bid)) {
-    SCENES[bid] = {
+    const sc = {
       identifier: () => "scene." + bid,
       uiPresentationManager: () => wrap({
         createPresenterWithIdentifier_: (sid) => { const p = wrap(new StandPresenter(sid, bid)); PRESENTERS.push(p); return p; }
       })
     };
+    problems.push("sceneFor " + bid + " making " + (typeof sc.identifier));
+    SCENES[bid] = sc;
   }
+  problems.push("sceneFor " + bid + " -> " + (SCENES[bid] ? typeof SCENES[bid] : String(SCENES[bid])));
   return SCENES[bid];
 }
 // jinsb: a class answers .call(sel, ...args) and an object its selector as a method (obj.foo_()), so
