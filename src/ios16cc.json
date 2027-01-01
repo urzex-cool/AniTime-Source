@@ -1,0 +1,15 @@
+{
+  "id": "com.urzex.classiccc16",
+  "name": "ClassicCC16",
+  "version": "1.0.0",
+  "author": "urzex-cool · порт для jinsb",
+  "section": "Control Center",
+  "description": "Пункт управления в стиле iOS 16 на iOS 27.0 - 27.2.x: плитки и кнопки модулей становятся скруглёнными квадратами вместо круглых кнопок Liquid Glass, у них убираются рамки и блики жидкого стекла, а под модулями появляется тёмный матовый блюр. Собственного окна-оверлея нет: твик только правит уже существующие вью Пункта управления, поэтому экран не блокирует.",
+  "prefs": [
+    { "key": "cornerRadius", "title": "Скругление плиток и кнопок (pt)", "kind": "slider", "default": 18, "min": 8, "max": 28, "step": 1 },
+    { "key": "sliderRadius", "title": "Скругление ползунков яркости и громкости (pt)", "kind": "slider", "default": 22, "min": 10, "max": 30, "step": 1 },
+    { "key": "blurAlpha", "title": "Плотность тёмного блюра", "kind": "slider", "default": 0.58, "min": 0.25, "max": 0.90, "step": 0.01 },
+    { "key": "hideGlassBorders", "title": "Убирать рамки и блики жидкого стекла", "kind": "switch", "default": true },
+    { "key": "", "kind": "note", "title": "ClassicCC16 перекрашивает штатный Пункт управления: вью модулей (CCUIContentModuleContentContainerView, CCUIRoundButton, CCUIButtonModuleView, CCUIContinuousSliderView, MTMaterialView внутри Control Center) получают скругление, continuous-угол и тёмный блюр UIBlurEffectStyleDark. Настройки применяются сразу; выключение твика возвращает штатный вид при следующей перерисовке Пункта управления. Строки ClassicCC16 видны во вкладке логов jinsb." }
+  ]
+}

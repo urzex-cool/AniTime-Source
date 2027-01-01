@@ -39,10 +39,12 @@ jobs:
           node --check src/snowboard.js
           node --check src/closeall.js
           node --check src/splitscreen.js
+          node --check src/ios16cc.js
           python3 src/check.py
           python3 src/sb_check.py
           python3 src/ca_check.py
           python3 src/ss_check.py
+          python3 src/cc16_check.py
       - name: the source is one file (repo.json) and the Pages folder has stable.json
         run: |
           test -s repo.json

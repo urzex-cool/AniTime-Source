@@ -193,6 +193,28 @@ Settings: `topApp`, `bottomApp` (bundle ids), `preset` (50/50, 30/70, 70/30), `g
 frames, drag, double tap, hold menu, collapse and restore pill, the saved session, a fallback pane, the
 switch off and on).
 
+## ClassicCC16 (the iOS 16 look for Control Center)
+
+**ClassicCC16** (`com.urzex.classiccc16`) restyles the stock Control Center towards iOS 16 —
+`src/ios16cc.js` + `src/ios16cc.json`.
+
+* **What changes.** The module views get rounded-square corners with the `continuous` curve instead of
+  the circular Liquid Glass buttons: `CCUIContentModuleContentContainerView`, `CCUIButtonModuleView`,
+  `CCUIRoundButton` and `CCUILabeledRoundButton` (their `layoutSubviews` hook), the brightness and
+  volume sliders `CCUIContinuousSliderView` (the `sliderRadius` setting), and `MTMaterialView` inside
+  Control Center. With `hideGlassBorders` on, their border width and shadow opacity go to 0.
+* **The dark backdrop.** A `UIBlurEffect` (style 2, dark) in a `UIVisualEffectView` is put at the bottom
+  of the module container (tagged, so it is made once) and given the `blurAlpha` opacity; the
+  container's own background is a dark tint of the same strength.
+* **No overlay.** The tweak adds no window: it only edits the views Control Center already has, so it
+  cannot lock the screen.
+* **Not run on a device.** The class names above are the Control Center ones; a class that is not
+  there only logs "skip missing class" and the tweak does nothing.
+
+Settings: `cornerRadius` (pt), `sliderRadius` (pt), `blurAlpha`, `hideGlassBorders`.
+`src/cc16_check.py` is its check: the manifest, `node --check`, plain ASCII, and a dry run against
+stand-ins for the bridge (the five hooks, the restyle pass, the log lines).
+
 ## Repository
 
 ```
@@ -209,6 +231,9 @@ src/
   splitscreen.js           SplitScreen Duo for jinsb (vertical split of two independent panes): the script
   splitscreen.json         its package (topApp, bottomApp, preset, gap, topInset, bottomInset, collapse, swap, divider, resetLayout)
   ss_check.py              the checks for SplitScreen Duo (manifest, syntax, a dry run with the private scene bridge)
+  ios16cc.js               ClassicCC16 for jinsb (the iOS 16 look for Control Center): the script
+  ios16cc.json             its package (prefs: cornerRadius, sliderRadius, blurAlpha, hideGlassBorders)
+  cc16_check.py            the checks for ClassicCC16 (manifest, syntax, a dry run)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)
