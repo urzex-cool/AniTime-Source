@@ -237,21 +237,17 @@ function sceneManager() {
   return v;
 }
 function sceneFor(sm, bid, sceneID) {
+  // the app's own scene first: FBSceneManager -sceneWithIdentifier: with the app's bundle id (a
+  // scene's identifier on iOS is its bundle id; the package also looks it up among -scenes).
   const s0 = sdmsg(sm, "sceneWithIdentifier:", [sceneID]);
   if (s0) return s0;
+  const s1 = sdmsg(sm, "sceneWithIdentifier:", [bid]);
+  if (s1) return s1;
   const all = listOf(sdmsg(sm, "scenes"));
   for (let i = 0; i < all.length; i++) {
     const id = String(sdmsg(all[i], "identifier") || "");
     if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return all[i];
   }
-  try {
-    const j = sdmsg(sm, "scenes");
-    if (j && typeof j.length !== "number") {
-      sdlog("scenes of class " + (j.constructor ? j.constructor.name : "?") + " keys " + Object.keys(j).join(",") + " count " + typeof j.count);
-      if (typeof j.count === "function") { const n = Number(j.count()); for (let i = 0; i < n; i++) { const o = sdmsg(j, "objectAtIndex:", [i]); const id = String(sdmsg(o, "identifier") || ""); if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return o; } }
-      if (typeof j.anyObject === "function") { const o = sdmsg(j, "anyObject"); if (o) sdlog("anyObject " + String(sdmsg(o, "identifier"))); }
-    }
-  } catch (e) { sdlog("scenes: " + e); }
   return null;
 }
 // Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
@@ -269,14 +265,7 @@ function makeHost(slot, bid) {
     if (!sm) { sdlog("FBSceneManager is not here"); return null; }
     const sceneID = "com.jinsb.splitscreen.host." + slot + "." + bid;
     const scene = sceneFor(sm, bid, sceneID);
-    if (!scene) {
-      let ids = "";
-      try { ids = listOf(sdmsg(sm, "scenes")).map(function (s) { return String(sdmsg(s, "identifier")); }).join(","); } catch (e) { ids = "?"; }
-      let raw = "";
-      try { raw = String(sdmsg(sm, "scenes")); } catch (e) { raw = "err " + e; }
-      sdlog(slot + ": no FBScene for " + bid + " [scenes: " + ids + "] raw " + raw + " len " + listOf(sdmsg(sm, "scenes")).length);
-      return null;
-    }
+    if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
     const pm = sdmsg(scene, "uiPresentationManager");
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }
     const presenter = sdmsg(pm, "createPresenterWithIdentifier:", [sceneID]);
