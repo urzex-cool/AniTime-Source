@@ -262,16 +262,18 @@ bar, with a VPN badge beside the clock or the widget — `src/statuspill.js` + `
   the `wifi` SF Symbol (or `wifi.slash`), five cellular signal dots, and the bold battery percentage.
   The arc is green `#34C759`, amber at 30 % or below and red at 15 % or below.
 * **The VPN badge.** A second compact window (33 × 16 pt, level 1001) with a rounded outlined `VPN`
-  label, shown while VPN is active and hidden otherwise (`showVpn`). With `vpnPosition = "time"` it sits
-  at `vpnOffsetX`, `offsetY + 13`; with `"pill"` it sits left of the StatusPill.
+  label, shown while VPN is active and hidden otherwise (`showVpn`), fading and scaling in and out with
+  `CABasicAnimation`. With `vpnPosition = "time"` it sits at `vpnOffsetX`, `offsetY + 13`; with `"pill"`
+  it sits left of the StatusPill.
 * **The data.** Battery from `UIDevice.currentDevice` (`batteryLevel`, `batteryState`), Wi-Fi from
   `SBWiFiManager.sharedInstance` (`isAssociated` / `wiFiEnabled`), signal from
   `SBTelephonyManager.sharedTelephonyManager.signalStrengthBars`, VPN from `SBTelephonyManager`,
   `NEVPNManager.sharedManager.connection.status` and the status bar's `VPN` label. Every system call is
-  guarded by `respondsToSelector:`; the refresh timer runs every 5 seconds and stops when switched off.
+  guarded by `respondsToSelector:`; the refresh timer runs every second and stops when switched off.
 * **The hook.** `STUIStatusBar_Wrapper -layoutSubviews` hides only the compact right-hand status bar
-  items (`alpha = 0`) while `hideSystemRight` is on; the clock on the left is left alone. Switching the
-  tweak off restores them and hides both windows.
+  items (`alpha = 0`) while `hideSystemRight` is on — known battery, Wi-Fi and cellular view classes,
+  plus a window-space (`convertRect:toView:`) fallback walk; the clock on the left is left alone.
+  Switching the tweak off restores them and hides both windows.
 
 Settings: `offsetX`, `offsetY`, `scale`, `hideSystemRight`, `showTrackGray`, `showVpn`, `vpnPosition`,
 `vpnOffsetX`. `src/sp_check.py` is its check: the manifest, plain ASCII, balanced brackets, `node --check`,

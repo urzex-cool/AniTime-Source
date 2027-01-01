@@ -1,20 +1,20 @@
 // ======================================================================
-// StatusPill v1.1.0 for jinsb (iOS 27.0 - 27.2.x)
-// Implements the user's polished status bar concept + VPN badge:
-//   - Compact vertical dark pill (#1C1C1E) framed by an open U-shaped
-//     battery progress arc (#34C759 green, amber <30%, red <20%)
-//   - Inside top-to-bottom: Wi-Fi icon, 5 cellular signal dots, bold
-//     battery percentage
-//   - Compact outlined [VPN] badge shown when VPN is active, positioned
-//     beside the clock ("time") or next to StatusPill ("pill")
-//   - Positioned above SBStatusBarWindow (level 1001), non-blocking
-//   - Zero ObjC blocks, zero bridge spam (respondsToSelector: guards)
+// StatusPill v1.1.1 for jinsb (iOS 27.0 - 27.2.x)
+// Fixes from live screenshot:
+//   - Properly hides native right-side status bar icons (battery, Wi-Fi,
+//     cellular, 5G/LTE) using window-space coordinates (convertRect:)
+//     instead of local frame X, plus targeted class matching
+//   - Smooth VPN badge fade + scale transition using CABasicAnimation
+//     (no ObjC blocks needed) and faster 1.0s state polling
+//   - Keeps user's preferred defaults (offsetX=27, offsetY=9, scale=0.9,
+//     vpnOffsetX=98)
+//   - Strictly non-blocking (userInteractionEnabled=false, level 1001)
 //   - Plain ASCII only, hooks install immediately
 // ======================================================================
 
 const SP_TAG_WIN = 170028001;
 const SP_TAG_VPN_WIN = 170028002;
-const SP_REFRESH_SEC = 5.0;
+const SP_REFRESH_SEC = 1.0;
 
 let spEnabled = true;
 let spTimerRunning = false;
@@ -31,7 +31,22 @@ let spLastPct = -1;
 let spLastWifi = null;
 let spLastBars = -1;
 let spLastVpn = null;
+let spVpnHideToken = 0;
 let spHooksInstalled = false;
+
+const SP_RIGHT_CLASSES = [
+  "STUIStatusBarBatteryView",
+  "_UIStatusBarBatteryView",
+  "_UIBatteryView",
+  "STUIStatusBarWifiSignalView",
+  "_UIStatusBarWifiSignalView",
+  "STUIStatusBarCellularSignalView",
+  "_UIStatusBarCellularSignalView",
+  "STUIStatusBarSignalView",
+  "_UIStatusBarSignalView",
+  "STUIStatusBarDualCellularSignalView",
+  "_UIStatusBarDualCellularSignalView"
+];
 
 function spLog(msg) { log("[StatusPill] " + msg); }
 function spCls(name) { try { return cls(name) || null; } catch (e) { return null; } }
@@ -91,14 +106,14 @@ function spCGColor(c) {
 function spPrefs() {
   const posRaw = String(pref("vpnPosition") || "time").toLowerCase().trim();
   return {
-    offsetX: spClamp(spNum(pref("offsetX"), 12), 2, 48),
-    offsetY: spClamp(spNum(pref("offsetY"), 5), 0, 32),
-    scale: spClamp(spNum(pref("scale"), 1.0), 0.75, 1.35),
+    offsetX: spClamp(spNum(pref("offsetX"), 27), 2, 56),
+    offsetY: spClamp(spNum(pref("offsetY"), 9), 0, 32),
+    scale: spClamp(spNum(pref("scale"), 0.9), 0.70, 1.35),
     hideSystemRight: pref("hideSystemRight") !== false,
     showTrackGray: pref("showTrackGray") !== false,
     showVpn: pref("showVpn") !== false,
     vpnPosition: posRaw === "pill" ? "pill" : "time",
-    vpnOffsetX: spClamp(spNum(pref("vpnOffsetX"), 80), 40, 140)
+    vpnOffsetX: spClamp(spNum(pref("vpnOffsetX"), 98), 40, 150)
   };
 }
 
@@ -159,7 +174,6 @@ function spCellBars() {
 }
 
 function spVpnActive() {
-  // 1. Check SBTelephonyManager VPN flag (fastest SpringBoard source)
   try {
     const tmCls = spCls("SBTelephonyManager");
     const tm = tmCls ? spMsg(tmCls, "sharedTelephonyManager") : null;
@@ -168,7 +182,6 @@ function spVpnActive() {
     }
   } catch (e) {}
 
-  // 2. Check NEVPNManager connection status (2 = connecting, 3 = connected)
   try {
     const neCls = spCls("NEVPNManager");
     if (neCls && spResponds(neCls, "sharedManager")) {
@@ -181,7 +194,6 @@ function spVpnActive() {
     }
   } catch (e) {}
 
-  // 3. Check active STUIStatusBar indicator items for VPN label
   try {
     const list = views("STUIStatusBarStringView") || [];
     for (let i = 0; i < Math.min(list.length, 24); i++) {
@@ -223,6 +235,53 @@ function spMainScene() {
     }
   } catch (e) {}
   return null;
+}
+
+function spAnimateLayer(layer, keyPath, fromVal, toVal, duration) {
+  if (!layer) return;
+  try {
+    const animCls = spCls("CABasicAnimation");
+    if (!animCls) return;
+    const anim = spMsg(animCls, "animationWithKeyPath:", [keyPath]);
+    if (!anim) return;
+    spMsg(anim, "setFromValue:", [fromVal]);
+    spMsg(anim, "setToValue:", [toVal]);
+    spMsg(anim, "setDuration:", [duration]);
+    const tfCls = spCls("CAMediaTimingFunction");
+    if (tfCls) {
+      const tf = spMsg(tfCls, "functionWithName:", ["easeInEaseOut"]);
+      if (tf) spMsg(anim, "setTimingFunction:", [tf]);
+    }
+    spMsg(layer, "addAnimation:forKey:", [anim, "sp_" + keyPath]);
+  } catch (e) {}
+}
+
+function spSetVpnVisible(show) {
+  const vWin = spEnsureVpnWindow();
+  if (!vWin || !spVpnBadge) return;
+  const layer = spMsg(spVpnBadge, "layer");
+  spVpnHideToken += 1;
+  const token = spVpnHideToken;
+
+  if (show) {
+    spMsg(vWin, "setHidden:", [false]);
+    spMsg(spVpnBadge, "setAlpha:", [1.0]);
+    if (layer) {
+      spAnimateLayer(layer, "opacity", 0.0, 1.0, 0.24);
+      spAnimateLayer(layer, "transform.scale", 0.84, 1.0, 0.26);
+    }
+  } else {
+    spMsg(spVpnBadge, "setAlpha:", [0.0]);
+    if (layer) {
+      spAnimateLayer(layer, "opacity", 1.0, 0.0, 0.22);
+      spAnimateLayer(layer, "transform.scale", 1.0, 0.86, 0.22);
+    }
+    after(0.25, function () {
+      if (spVpnHideToken === token && spVpnWin) {
+        spMsg(spVpnWin, "setHidden:", [true]);
+      }
+    });
+  }
 }
 
 function spEnsureWindow() {
@@ -414,6 +473,7 @@ function spEnsureVpnWindow() {
       spMsg(spVpnBadge, "setTextAlignment:", [1]);
       spMsg(spVpnBadge, "setTextColor:", [spWhite(1.0, 0.96)]);
       spMsg(spVpnBadge, "setBackgroundColor:", [spRGB(0.0, 0.0, 0.0, 0.16)]);
+      spMsg(spVpnBadge, "setAlpha:", [0.0]);
       spMsg(spVpnBadge, "setUserInteractionEnabled:", [false]);
       const fCls = spCls("UIFont");
       if (fCls) {
@@ -430,7 +490,8 @@ function spEnsureVpnWindow() {
       }
       spMsg(spVpnWin, "addSubview:", [spVpnBadge]);
     }
-    spLog("vpn badge ready pos=" + p.vpnPosition + " frame=[" + vx + "," + vy + "," + vw + "," + vh + "]");
+    spMsg(spVpnWin, "setHidden:", [true]);
+    spLog("vpn badge ready pos=" + p.vpnPosition);
   }
 
   spMsg(spVpnWin, "setFrame:", [[vx, vy, vw, vh]]);
@@ -438,11 +499,87 @@ function spEnsureVpnWindow() {
   return spVpnWin;
 }
 
+function spSetAlphaByClasses(alpha) {
+  for (let i = 0; i < SP_RIGHT_CLASSES.length; i++) {
+    const clsName = SP_RIGHT_CLASSES[i];
+    if (!spCls(clsName)) continue;
+    let list = [];
+    try { list = views(clsName) || []; } catch (e) { continue; }
+    for (let j = 0; j < list.length; j++) {
+      spMsg(list[j], "setAlpha:", [alpha]);
+    }
+  }
+}
+
+function spHideNativeRightCluster(wrapper) {
+  if (!spEnabled) return;
+  const p = spPrefs();
+  if (!p.hideSystemRight) return;
+
+  // 1) Directly hide known battery / Wi-Fi / cellular status bar views
+  spSetAlphaByClasses(0.0);
+
+  // 2) Fallback: walk up to 4 levels inside STUIStatusBar_Wrapper using window coordinates
+  if (!wrapper) return;
+  const screenW = spNum(typeof device !== "undefined" ? device.width : 393, 393);
+
+  function walk(node, depth) {
+    if (!node || depth > 4) return;
+    const subs = spMsg(node, "subviews");
+    if (!Array.isArray(subs)) return;
+    for (let i = 0; i < subs.length; i++) {
+      const el = subs[i];
+      if (!el) continue;
+      const b = spMsg(el, "bounds");
+      if (b && b.length >= 4) {
+        const ew = spNum(b[2], 0);
+        const eh = spNum(b[3], 0);
+        // Check screen-space position of leaf-sized status bar items
+        if (ew >= 8 && ew <= 115 && eh >= 8 && eh <= 36) {
+          const sr = spMsg(el, "convertRect:toView:", [b, null]);
+          if (sr && sr.length >= 4) {
+            const sx = spNum(sr[0], 0);
+            const sw = spNum(sr[2], 0);
+            // Trailing side right of Dynamic Island (leaves clock untouched!)
+            if (sx > screenW * 0.56 && sw <= 115) {
+              spMsg(el, "setAlpha:", [0.0]);
+              continue;
+            }
+          }
+        }
+      }
+      walk(el, depth + 1);
+    }
+  }
+  try { walk(wrapper, 1); } catch (e) {}
+}
+
+function spRestoreNativeRightCluster() {
+  spSetAlphaByClasses(1.0);
+  try {
+    const list = views("STUIStatusBar_Wrapper") || [];
+    function restore(node, depth) {
+      if (!node || depth > 4) return;
+      const subs = spMsg(node, "subviews");
+      if (!Array.isArray(subs)) return;
+      for (let i = 0; i < subs.length; i++) {
+        spMsg(subs[i], "setAlpha:", [1.0]);
+        restore(subs[i], depth + 1);
+      }
+    }
+    for (let k = 0; k < list.length; k++) restore(list[k], 1);
+  } catch (e) {}
+}
+
 function spUpdateStatus() {
   if (!spEnabled) return;
   const p = spPrefs();
   const win = spEnsureWindow();
   if (!win) return;
+
+  if (p.hideSystemRight) {
+    spSetAlphaByClasses(0.0);
+  }
 
   const bat = spBatteryInfo();
   const wifi = spWifiConnected();
@@ -474,61 +611,15 @@ function spUpdateStatus() {
   }
 
   if (p.showVpn) {
-    const vWin = spEnsureVpnWindow();
-    if (vWin) {
-      spMsg(vWin, "setHidden:", [!vpn]);
-    }
     if (vpn !== spLastVpn) {
       spLastVpn = vpn;
+      spSetVpnVisible(vpn);
       spLog("vpn=" + vpn);
     }
   } else if (spVpnWin) {
-    spMsg(spVpnWin, "setHidden:", [true]);
+    spLastVpn = false;
+    spSetVpnVisible(false);
   }
-}
-
-function spHideNativeRightCluster(wrapper) {
-  if (!spEnabled || !wrapper) return;
-  const p = spPrefs();
-  if (!p.hideSystemRight) return;
-  try {
-    const subs = spMsg(wrapper, "subviews");
-    if (!Array.isArray(subs)) return;
-    const screenW = spNum(typeof device !== "undefined" ? device.width : 393, 393);
-    for (let i = 0; i < subs.length; i++) {
-      const sub = subs[i];
-      if (!sub) continue;
-      const inner = spMsg(sub, "subviews");
-      if (!Array.isArray(inner)) continue;
-      for (let j = 0; j < inner.length; j++) {
-        const el = inner[j];
-        const f = spMsg(el, "frame");
-        if (!f || f.length < 4) continue;
-        const ex = spNum(f[0], 0);
-        const ew = spNum(f[2], 0);
-        if (ex > screenW * 0.58 && ew > 8 && ew < screenW * 0.45) {
-          spMsg(el, "setAlpha:", [0.0]);
-        }
-      }
-    }
-  } catch (e) {}
-}
-
-function spRestoreNativeRightCluster() {
-  try {
-    const list = views("STUIStatusBar_Wrapper") || [];
-    for (let k = 0; k < list.length; k++) {
-      const subs = spMsg(list[k], "subviews");
-      if (!Array.isArray(subs)) continue;
-      for (let i = 0; i < subs.length; i++) {
-        const inner = spMsg(subs[i], "subviews");
-        if (!Array.isArray(inner)) continue;
-        for (let j = 0; j < inner.length; j++) {
-          spMsg(inner[j], "setAlpha:", [1.0]);
-        }
-      }
-    }
-  } catch (e) {}
 }
 
 function spStartTimer() {
@@ -568,6 +659,7 @@ onSwitch(function (on) {
   spEnabled = !!on;
   if (spEnabled) {
     spInstallHooks();
+    spLastVpn = null;
     spUpdateStatus();
     spStartTimer();
   } else {
@@ -587,7 +679,7 @@ onPrefs(function () {
   spLog("prefs updated");
 });
 
-spLog("v1.1.0 loaded: STUIStatusBar_Wrapper=" + !!spCls("STUIStatusBar_Wrapper") +
+spLog("v1.1.1 loaded: STUIStatusBar_Wrapper=" + !!spCls("STUIStatusBar_Wrapper") +
   " SBWiFiManager=" + !!spCls("SBWiFiManager") +
   " SBTelephonyManager=" + !!spCls("SBTelephonyManager") +
   " NEVPNManager=" + !!spCls("NEVPNManager"));

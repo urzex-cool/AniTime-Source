@@ -86,7 +86,7 @@ function __send(cls, s, a) {
 const KNOWN = ["STUIStatusBar_Wrapper", "STUIStatusBarStringView", "SBWiFiManager", "SBTelephonyManager",
   "NEVPNManager", "UIDevice", "UIApplication", "UIWindow", "UIWindowScene", "UIView", "UILabel",
   "UIImageView", "UIImage", "UIImageSymbolConfiguration", "UIColor", "UIFont", "CAShapeLayer",
-  "UIBezierPath", "CALayer"];
+  "UIBezierPath", "CALayer", "CABasicAnimation", "CAMediaTimingFunction"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return []; }
@@ -157,7 +157,7 @@ def main():
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", pkg.get("id", "")) is not None, "id is a valid jinsb identifier")
     check(pkg.get("id") == "com.urzex.statuspill", "id is com.urzex.statuspill")
     check(pkg.get("name") == "StatusPill", "name is StatusPill")
-    check(pkg.get("version") == "1.1.0", "version is 1.1.0")
+    check(pkg.get("version") == "1.1.1", "version is 1.1.1")
     check(pkg.get("script") == "statuspill.js", "script is statuspill.js")
     kinds = {"switch", "slider", "text", "choice", "note"}
     keys = set()
@@ -183,7 +183,7 @@ def main():
         check(key in keys, "prefs have the setting %s" % key)
 
     script = open(SCRIPT, encoding="utf-8").read()
-    check("StatusPill v1.1.0 for jinsb" in script, "statuspill.js is the StatusPill script")
+    check("StatusPill v1.1.1 for jinsb" in script, "statuspill.js is the StatusPill script")
     check(not re.search(r"[^\x00-\x7F]", script), "statuspill.js is plain ASCII")
     check(brackets_balanced(script), "statuspill.js: brackets are balanced")
     for key in PREFS:
@@ -215,7 +215,7 @@ def main():
         else:
             res = json.loads(r.stdout.strip().splitlines()[-1])
             check("STUIStatusBar_Wrapper -layoutSubviews" in res["hooks"], "dry run: STUIStatusBar_Wrapper -layoutSubviews is hooked")
-            check(any(l.startswith("[StatusPill]") and "v1.1.0 loaded:" in l for l in res["lines"]),
+            check(any(l.startswith("[StatusPill]") and "v1.1.1 loaded:" in l for l in res["lines"]),
                   "dry run: the start line was logged")
             check(any("hooked STUIStatusBar_Wrapper layoutSubviews" in l for l in res["lines"]),
                   "dry run: the hook was reported installed")

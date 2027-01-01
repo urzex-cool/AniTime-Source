@@ -1,20 +1,20 @@
 {
   "id": "com.urzex.statuspill",
   "name": "StatusPill",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "urzex-cool · порт для jinsb",
   "section": "Status Bar",
   "description": "Компактный виджет статус-бара на iOS 27.0 - 27.2.x: в правом углу поверх системной строки состояния показывается тёмная вертикальная капсула (#1C1C1E) с открытой U-образной дугой заряда батареи (#34C759, жёлтая при 30% и ниже, красная при 15% и ниже), иконкой Wi-Fi, пятью точками сотового сигнала и жирным процентом заряда. Рядом с часами или виджетом выводится компактный значок [VPN], когда VPN активен. Виджет не перехватывает касания, а при включённом параметре скрывает штатные правые значки статус-бара.",
   "script": "statuspill.js",
   "prefs": [
-    { "key": "offsetX", "title": "Отступ виджета от правого края (pt)", "kind": "slider", "default": 12, "min": 2, "max": 48, "step": 1 },
-    { "key": "offsetY", "title": "Отступ виджета от верхнего края (pt)", "kind": "slider", "default": 5, "min": 0, "max": 32, "step": 1 },
-    { "key": "scale", "title": "Размер виджета и значка VPN", "kind": "slider", "default": 1.0, "min": 0.75, "max": 1.35, "step": 0.05 },
+    { "key": "offsetX", "title": "Отступ виджета от правого края (pt)", "kind": "slider", "default": 27, "min": 2, "max": 56, "step": 1 },
+    { "key": "offsetY", "title": "Отступ виджета от верхнего края (pt)", "kind": "slider", "default": 9, "min": 0, "max": 32, "step": 1 },
+    { "key": "scale", "title": "Размер виджета и значка VPN", "kind": "slider", "default": 0.9, "min": 0.70, "max": 1.35, "step": 0.05 },
     { "key": "hideSystemRight", "title": "Скрывать штатные правые значки статус-бара", "kind": "switch", "default": true },
     { "key": "showTrackGray", "title": "Показывать серую подложку дуги батареи", "kind": "switch", "default": true },
     { "key": "showVpn", "title": "Показывать значок VPN при активном VPN", "kind": "switch", "default": true },
     { "key": "vpnPosition", "title": "Положение значка VPN: у часов или рядом с виджетом", "kind": "choice", "options": ["time", "pill"], "default": "time" },
-    { "key": "vpnOffsetX", "title": "Отступ значка VPN слева, если он у часов (pt)", "kind": "slider", "default": 80, "min": 40, "max": 140, "step": 1 },
+    { "key": "vpnOffsetX", "title": "Отступ значка VPN слева, если он у часов (pt)", "kind": "slider", "default": 98, "min": 40, "max": 150, "step": 1 },
     { "key": "", "kind": "note", "title": "StatusPill создаёт два компактных окна UIWindow на уровне 1001 поверх системной строки состояния: окно виджета 44x44 (масштабируется параметром «Размер») и окно значка VPN 33x16. Внутри виджета сверху вниз: иконка Wi-Fi (wifi или wifi.slash), пять точек сотового сигнала и процент заряда; дуга заряда меняет цвет с зелёного на жёлтый при 30% и ниже и на красный при 15% и ниже. VPN определяется через SBTelephonyManager, NEVPNManager и видимую метку VPN в строке состояния. Параметр «Скрывать штатные правые значки» прячет только компактные правые элементы статус-бара (часы слева не трогает). Настройки применяются сразу; строки StatusPill видны во вкладке логов jinsb." }
   ]
 }
