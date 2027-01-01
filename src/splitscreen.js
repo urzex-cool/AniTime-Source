@@ -73,7 +73,7 @@ function sdmsg(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
   const key = sel.split(":").filter(function (s) { return s.length > 0; }).join("_") + "_";
-  const order = sel.indexOf(":") < 0 ? ["call"] : [key, sel, key + "_"];
+  const order = sel.indexOf(":") < 0 ? [sel] : [sel, key, key + "_"];
   for (let i = 0; i < order.length; i++) {
     const m = obj[order[i]];
     if (typeof m === "function") { try { return m.apply(obj, a); } catch (e) {} }
