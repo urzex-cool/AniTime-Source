@@ -12,7 +12,7 @@ const CC16_DEFAULT_RADIUS = 18;
 const CC16_SLIDER_RADIUS = 22;
 const CC16_BLUR_TAG = 160027001;
 
-let cc16Enabled = false;
+let cc16Enabled = true;
 let cc16HooksInstalled = false;
 
 function cc16Log(msg) { log("[ClassicCC16] " + msg); }
@@ -250,6 +250,11 @@ function cc16InstallHooks() {
 
   cc16Log("hooks ready (radius=" + p.radius + ", blurAlpha=" + p.blurAlpha + ")");
 }
+
+// jinsb does not call onSwitch(true) when the script is loaded: install the hooks and restyle right
+// away, the way AniTime does. The tweak's switch in the Tweaks tab still turns it off and on.
+cc16InstallHooks();
+after(0.4, function () { if (cc16Enabled) cc16RestyleAllVisible(); });
 
 onSwitch(function (on) {
   cc16Enabled = !!on;
