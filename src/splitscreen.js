@@ -96,17 +96,12 @@ function sdmk(clsName, frame) {
   const C = sdcls(clsName);
   if (!C) { sdlog(clsName + " is not here"); return null; }
   let a = null;
-  try {
-    const f = C.alloc;
-    if (typeof f === "function") a = f.call(C);
-  } catch (e) { sdlog(clsName + ".alloc: " + e); }
-  if (!a) { try { a = sdmsg(C, "alloc"); } catch (e) { sdlog(clsName + " alloc via sdmsg: " + e); } }
+  try { const f = C.alloc; if (typeof f === "function") a = f.call(C); } catch (e) { sdlog(clsName + ".alloc: " + e); }
+  if (!a) { try { a = sdmsg(C, "alloc"); } catch (e) {} }
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
   let o = null;
   try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
-  if (!o) { try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); } }
-  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
-  if (!o || typeof o !== "object") { sdlog(clsName + " initWithFrame: gave " + (o ? typeof o : String(o)) + " (alloc " + typeof a + ")"); o = null; }
+  if (!o || typeof o !== "object") { sdlog(clsName + " initWithFrame: gave " + (o ? typeof o : String(o)) + " (alloc " + typeof a + ", keys " + Object.keys(a).join(",") + ")"); o = null; }
   return o;
 }
 // A message to an object the tweak made: the bridge proxy answers obj.setHidden_(v) and .call(...);
