@@ -66,14 +66,12 @@ const SD_MENU = [
   ["half", "Reset 50 / 50"], ["ctop", "Collapse top"], ["cbot", "Collapse bottom"]
 ];
 
-// The one place the tweak talks to SpringBoard: a class with .call(sel, ...) and a message to an
-// object. jinsb's bridge gives the object directly (obj.setHidden_(true)) or through its .call;
-// both are tried, so a proxy that has only one of them works.
+// A message to SpringBoard: sdmsg sends it to a proxy (obj.setFrame_(f), or obj.call("setFrame:", f));
+// jinsb's prelude gives a Proxy whose methods are obj.setFrame_(f) as well (for a name with no ":" the
+// method's own name, e.g. obj.alloc()). Both forms are tried.
 function sdmsg(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
-  // the bridge's own names: obj.setFrame_(f) for "setFrame:", obj.addSubview_(v) for "addSubview:", and
-  // obj.call("setFrame:", f) as well; a name without ":" is the method's own name (setHidden_, sharedInstance)
   const stem = sel.split(":").filter(function (s) { return s.length > 0; }).join("_");
   const order = sel.indexOf(":") < 0 ? [sel, stem + "_"] : [stem + "_", sel, stem];
   for (let i = 0; i < order.length; i++) {
@@ -98,14 +96,36 @@ function sdmk(clsName, frame) {
   const C = sdcls(clsName);
   if (!C) { sdlog(clsName + " is not here"); return null; }
   let a = null;
-  try { a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc: " + e); }
-  if (!a) { try { a = C.call("alloc"); } catch (e) { sdlog(clsName + ".call(alloc): " + e); } }
+  try {
+    const f = C.alloc;
+    if (typeof f === "function") a = f.call(C);
+  } catch (e) { sdlog(clsName + ".alloc: " + e); }
+  if (!a) { try { a = sdmsg(C, "alloc"); } catch (e) { sdlog(clsName + " alloc via sdmsg: " + e); } }
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
   let o = null;
-  try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
-  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
-  if (!o) sdlog(clsName + " initWithFrame: is null (alloc " + (typeof a) + ", keys " + Object.keys(a || {}).join(",") + ")");
+  try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
+  if (!o) { try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); } }
+  if (!o || typeof o !== "object") { sdlog(clsName + " initWithFrame: gave " + (o ? typeof o : String(o)) + " (alloc " + typeof a + ")"); o = null; }
   return o;
+}
+// A message to an object the tweak made: the bridge proxy answers obj.setHidden_(v) (and .call); a
+// class's own method is named without the underscore (obj.alloc is Function.prototype.call on a plain
+// object, so a class is asked with .call("alloc")).
+function sdsend(obj, sel, args) {
+  if (!obj) return null;
+  const a = args || [];
+  const under = sel.split(":").filter(function (s) { return s.length > 0; }).join("_") + "_";
+  if (sel.indexOf(":") >= 0 || sel.indexOf("_") < 0) {
+    const f = obj[under];
+    if (typeof f === "function") { try { return f.apply(obj, a); } catch (e) {} }
+  }
+  const f2 = obj[sel];
+  if (typeof f2 === "function" && f2 !== Function.prototype.call) { try { return f2.apply(obj, a); } catch (e) {} }
+  try {
+    const c = obj.call;
+    if (typeof c === "function") return c.apply(obj, [sel].concat(a));
+  } catch (e) {}
+  return null;
 }
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
 function sdwhite(w, a) { return sdmsg(sdcls("UIColor"), "colorWithWhite:alpha:", [w, a]); }
