@@ -66,14 +66,13 @@ const SD_MENU = [
   ["half", "Reset 50 / 50"], ["ctop", "Collapse top"], ["cbot", "Collapse bottom"]
 ];
 
-// A message to SpringBoard: sdmsg sends it to a proxy (obj.setFrame_(f), or obj.call("setFrame:", f));
-// jinsb's prelude gives a Proxy whose methods are obj.setFrame_(f) as well (for a name with no ":" the
-// method's own name, e.g. obj.alloc()). Both forms are tried.
+// A message to SpringBoard, in one form: obj.setFrame_(f) for "setFrame:" (a struct is a flat array);
+// obj.call("setFrame:", f) as well. A name with no ":" is the method's own name (obj.alloc()).
 function sdmsg(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
   const stem = sel.split(":").filter(function (s) { return s.length > 0; }).join("_");
-  const order = sel.indexOf(":") < 0 ? [sel, stem + "_"] : [stem + "_", sel, stem];
+  const order = sel.indexOf(":") < 0 ? [sel, stem + "_"] : [stem + "_", sel];
   for (let i = 0; i < order.length; i++) {
     const m = obj[order[i]];
     if (typeof m === "function") { try { return m.apply(obj, a); } catch (e) {} }
@@ -84,39 +83,20 @@ function sdmsg(obj, sel, args) {
   } catch (e) {}
   return null;
 }
-// Makes a view the bridge's way: cls("UIView").alloc() then -initWithFrame: (a struct is a flat array).
-function sdmake(clsName, frame) {
+// cls("UIView") is an object whose every method (alloc, sharedInstance, ...) is a function that sends the
+// message (jinsb's prelude).
+function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
+// A view is made the bridge's way: cls("UIView").alloc() then -initWithFrame:(frame).
+function sdmk(clsName, frame) {
   const C = sdcls(clsName);
   if (!C) { sdlog(clsName + " is not here"); return null; }
   try {
     const a = C.alloc();
     if (!a) { sdlog(clsName + ".alloc() is null"); return null; }
-    sdlog(clsName + " alloc -> " + typeof a + " initWithFrame_ " + typeof a.initWithFrame_);
     const v = a.initWithFrame_(frame);
     if (!v) sdlog(clsName + " initWithFrame_ is null");
     return v || null;
   } catch (e) { sdlog(clsName + ": " + e); return null; }
-}
-// The bridge's proxy: cls("UIView") is an object whose every method (alloc, sharedInstance, ...) is a
-// function that sends the message. A method with arguments is named setFrame_(f) (or called as
-// obj.call("setFrame:", f)); a struct is a flat array of its numbers.
-function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
-// sdmake is the way to make a view; sdmk/sdmkOld stay for the debug build only.
-function sdmk(clsName, frame) {
-  return sdmake(clsName, frame);
-}
-function sdmkOld(clsName, frame) {
-  const C = sdcls(clsName);
-  if (!C) { sdlog(clsName + " is not here"); return null; }
-  let a = null;
-  try { const f = C.alloc; if (typeof f === "function") a = f.call(C); } catch (e) { sdlog(clsName + ".alloc: " + e); }
-  if (!a) { try { a = sdmsg(C, "alloc"); } catch (e) {} }
-  if (!a) { sdlog(clsName + " alloc is null"); return null; }
-  let o = null;
-  try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
-  if (!o) { try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); } }
-  if (!o || typeof o !== "object") { sdlog(clsName + " initWithFrame: gave " + (o ? typeof o : String(o)) + " (alloc " + typeof a + ", keys " + Object.keys(a).join(",") + ")"); o = null; }
-  return o;
 }
 // A message to an object the tweak made: the bridge proxy answers obj.setHidden_(v) and .call(...);
 // a class is asked with .call("alloc"), because obj.alloc on a plain object is Function.prototype.call.
@@ -380,17 +360,14 @@ function build() {
     sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
     sdmsg(rootWin, "setWindowLevel:", [1000]);
     sdmsg(rootWin, "setBackgroundColor:", [sdwhite(0.03, 0.72)]);
-    sdlog("window: tag " + sdmsg(rootWin, "tag") + " subviews " + (rootWin.subviews || []).length + " obj " + (typeof rootWin.initWithFrame_) + "/" + (typeof rootWin.call) + " container " + (typeof container.initWithFrame_));
     container = sdmk("UIView", [0, 0, L.W, L.H]);
     sdmsg(rootWin, "addSubview:", [container]);
-    sdlog("after addSubview: container subviews " + ((container && container.subviews) || []).length + " root " + ((rootWin && rootWin.subviews) || []).length);
     hideEarlierRuns();
 
     topPane = makePane(SD_TOP_TAG);
     bottomPane = makePane(SD_BOTTOM_TAG);
     sdmsg(container, "addSubview:", [topPane]);
     sdmsg(container, "addSubview:", [bottomPane]);
-    sdlog("after panes: container subviews " + ((container && container.subviews) || []).length);
 
     if ((prefSnap || readPrefs()).divider) {
       divider = sdmk("UIView", [0, 0, L.W, L.gap]);
