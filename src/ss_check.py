@@ -211,10 +211,11 @@ drainAfter();
 
 // collapse through the settings, then restore with the pill
 setPrefs({ collapse: "Top window" });
-ok(top.hidden && bottom.frame[3] === 744 + 20, "collapse top: the bottom takes the whole height");
+problems.push("after collapse: " + counts() + " log " + SD_LOG.slice(-8).join(" | "));
+ok(!!top && !!bottom && top.hidden && bottom.frame[3] === 744 + 20, "collapse top: the bottom takes the whole height");
 const pill = part(1397780006);
 ok(!!pill && !pill.hidden, "the restore pill should show while collapsed");
-if (pill) { tap(pill.frame[0] + 20, pill.frame[1] + 20); ok(!top.hidden, "the pill restores both windows"); }
+if (pill) { tap(pill.frame[0] + 20, pill.frame[1] + 20); if (top) ok(!top.hidden, "the pill restores both windows"); }
 setPrefs({ collapse: "None" });
 
 // the session is kept in the user defaults
