@@ -155,7 +155,7 @@ function ok(cond, what) { if (!cond) FAILS.push(what); }
 function eq(actual, want, what) { if (JSON.stringify(actual) !== JSON.stringify(want)) problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(actual)); }
 function winByTag(tag) { for (const w of WINDOWS) if (w.tag === tag && !w.hidden) return w; return null; }
 function root() { return winByTag(1397780001); }
-function toggleWin() { return winByTag(1397780008); }
+function pillWin() { return winByTag(1397780008); }
 function part(tag) { const r = root(); return r ? r.find(tag) : null; }
 function counts() { return "W " + WINDOWS.length + " roots " + WINDOWS.filter((w) => w.tag === 1397780001).length + " hidden " + WINDOWS.filter((w) => w.tag === 1397780001 && w.hidden).length + " tags " + WINDOWS.map((w) => w.tag).join(","); }
 function mkTouch(phase, x, y, id) { return { phase: () => phase, locationInWindow: () => [x, y], hash: () => id || 7 }; }
@@ -170,14 +170,14 @@ function sendTo(win, phases) {
 function send(phases) { sendTo(root(), phases); }
 function setPrefs(patch) { for (const k of Object.keys(patch)) PREFS[k] = patch[k]; if (PREFS_FN) PREFS_FN(); drainAfter(); }
 function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
-function tapToggle() { const w = toggleWin(); if (!w) { problems.push("no Duo pill to tap"); return; } sendTo(w, [[0, 26, 17], [3, 26, 17]]); drainAfter(); }
+function tapToggle() { const w = pillWin(); if (!w) { problems.push("no Duo pill to tap"); return; } sendTo(w, [[0, 26, 17], [3, 26, 17]]); drainAfter(); }
 
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 
 // the switch on shows only the floating Duo pill (52x34, window level 2); the split waits for a tap
-const pill0 = toggleWin();
+const pill0 = pillWin();
 eq(pill0 ? pill0.frame.slice(2) : null, [52, 34], "the Duo pill size");
 eq(pill0 ? pill0.level : -1, 2, "the Duo pill window level");
 eq(pill0 ? pill0.labels().join(" ").indexOf("Duo") >= 0 : false, true, "the Duo pill says Duo");
@@ -185,12 +185,12 @@ eq(!!root(), false, "the switch on alone does not open the split window");
 
 // drag the pill to the left: it snaps to the left edge and remembers the place, then back to the right
 if (pill0) { sendTo(pill0, [[0, 26, 17], [1, -200, 60], [3, -200, 60]]); drainAfter(); }
-const pillL = toggleWin();
+const pillL = pillWin();
 eq(pillL ? pillL.frame[0] : -1, 6, "the pill snaps to the left edge");
 const savedPill = DEFAULTS["com.jinsb.splitscreen.toggle.v1"];
 eq(savedPill ? savedPill.x : -1, 6, "the pill position is saved");
 if (pillL) { sendTo(pillL, [[0, 26, 17], [1, 400, -20], [3, 400, -20]]); drainAfter(); }
-const pillR = toggleWin();
+const pillR = pillWin();
 eq(pillR ? pillR.frame[0] : -1, 393 - 52 - 6, "the pill snaps to the right edge");
 
 // a tap on the pill opens the split window
@@ -231,7 +231,7 @@ ok(!!xb, "the X close button is in the split window");
 if (xb) {
   tap(xb.frame[0] + 18, xb.frame[1] + 18);
   eq(!!root(), false, "the X button hides the split window");
-  eq(!!toggleWin(), true, "the Duo pill stays after the split is hidden");
+  eq(!!pillWin(), true, "the Duo pill stays after the split is hidden");
   tapToggle();
   eq(!!root(), true, "the pill brings the split window back");
 }
@@ -289,11 +289,11 @@ send([[3, 196, div2y + 10]]); drainAfter();
 if (SWITCH_FN) SWITCH_FN(false);
 drainAfter();
 ok(!root(), "the split window should be hidden when the switch is off");
-eq(!!toggleWin(), false, "the Duo pill is hidden when the switch is off");
+eq(!!pillWin(), false, "the Duo pill is hidden when the switch is off");
 eq(PRESENTERS.every((p) => p.dead), true, "the presenters are torn down when the switch is off");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 eq(!!root(), false, "after the switch on only the Duo pill is shown");
-eq(!!toggleWin(), true, "the Duo pill comes back when the switch is on");
+eq(!!pillWin(), true, "the Duo pill comes back when the switch is on");
 tapToggle();
 eq(!!root(), true, "the split window comes back when the pill is tapped");
 
