@@ -86,6 +86,10 @@ function sdmsg(obj, sel, args) {
   } catch (e) {}
   return null;
 }
+// The bridge's proxy: cls("UIView") is an object whose every method (alloc, sharedInstance, ...) is a
+// function that sends the message. A method with arguments is named setFrame_(f) (or called as
+// obj.call("setFrame:", f)); a struct is a flat array of its numbers. sdmsg is for the proxies that
+// answer .call(name, ...args) only; sdcls keeps the class object itself (its .call is the class's).
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
 // Makes a view: the class is asked for alloc(), the object for -initWithFrame:. Each step is tried on the
 // class's (or object's) own method by its plain name first: the bridge answers obj.alloc() and
@@ -94,18 +98,12 @@ function sdmk(clsName, frame) {
   const C = sdcls(clsName);
   if (!C) { sdlog(clsName + " is not here"); return null; }
   let a = null;
-  try { if (typeof C.alloc === "function") a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc: " + e); }
-  if (a === null || a === undefined) { try { a = sdmsg(C, "alloc"); } catch (e) {} }
+  try { a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc: " + e); }
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
   let o = null;
-  let w = null;
-  try { w = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
-  const okw = w && (typeof w === "object" || typeof w === "function");
-  if (okw) o = w;
-  if (!o) {
-    try { if (typeof a.initWithFrame_ === "function") { o = a.initWithFrame_(frame); } } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
-  }
-  if (!o) sdlog(clsName + " initWithFrame: is null (sdmsg gave " + (w === null ? "null" : typeof w) + ")");
+  try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
+  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
+  if (!o) sdlog(clsName + " initWithFrame: is null");
   return o;
 }
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
