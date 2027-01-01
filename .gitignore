@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 src/.syntax.js
 src/.dryrun.js
+src/.ss_dryrun.js
 # build output: the workflow writes these (src/tweak.js is the template with the sprites in it)
 src/tweak.js
 src/gifs/
