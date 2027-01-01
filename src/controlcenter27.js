@@ -31,7 +31,7 @@
 // Open from the gesture, or from the jinsb console: ccmj(1) opens, ccmj(0) closes.
 
 const CC27 = 'ControlCenter27';
-const CC27_VERSION = '1.1.0';
+const CC27_VERSION = '1.1.1';
 const CC27_TAG = 170027100;
 const CC27_TINT_TAG = 170027101;
 const CC27_LONGPRESS = 0.42;                    // Haptic Touch: a hold this long opens the module popup
@@ -484,7 +484,8 @@ function ccRect(def, m) {
 const panel = {
   root: null, content: null, scroll: null, blur: null, tint: null,
   tiles: [], sliders: {}, states: {}, popup: null, touch: null, built: false,
-  window: null, hostWindow: null, hostName: '', W: 0, H: 0, metrics: null,
+  window: null, hostWindow: null, hostName: '', hostStock: null, stockHidden: false,
+  W: 0, H: 0, metrics: null,
   title: '', artist: '', art: null, playing: false
 };
 let ccGesture = null;
@@ -695,7 +696,11 @@ function ccRefreshMedia() {
 // UIWindow of our own at a level of its own was never brought on screen by iOS 27 (no root view controller,
 // no makeKeyAndVisible), and the panel stayed invisible behind the stock one.
 const CC27_WINDOW_NAMES = /ControlCenter|CCUI|Overlay|CoverSheet/i;
-function ccFindControlCenterWindow() {
+// The window the stock Control Center lives in, and the stock module grid inside it (the view to hide while
+// our sheet covers it). The module grid is found by class name alone - no method of it is called, only the
+// ordinary UIView ones (isHidden / setHidden:).
+function ccFindControlCenter() {
+  const found = { win: null, name: '', stock: null };
   try {
     const app = C('UIApplication') && C('UIApplication').sharedApplication();
     const wins = app ? app.windows() : null;
@@ -710,21 +715,49 @@ function ccFindControlCenterWindow() {
         try { vc = w.rootViewController(); } catch (e) {}
         try { wn = String(w); } catch (e) {}
         const vn = vc ? String(vc) : '';
-        if (CC27_WINDOW_NAMES.test(vn + ' ' + wn)) { panel.hostName = vn + ' / ' + wn; return w; }
+        if (CC27_WINDOW_NAMES.test(vn + ' ' + wn)) { found.win = w; found.name = vn + ' / ' + wn; break; }
       }
     }
   } catch (e) { cc27Warn('windows: ' + e); }
   // fallback: a stock Control Center module view tells its window
-  try {
-    const mods = views('CCUIButtonModuleView') || [];
-    for (let i = 0; i < mods.length; i++) {
-      try {
-        const w = mods[i].window();
-        if (w && !w.isHidden()) { panel.hostName = 'module view window'; return w; }
-      } catch (e) {}
-    }
-  } catch (e) {}
-  return null;
+  if (!found.win) {
+    try {
+      const mods = views('CCUIButtonModuleView') || [];
+      for (let i = 0; i < mods.length; i++) {
+        try {
+          const w = mods[i].window();
+          if (w && !w.isHidden()) { found.win = w; found.name = 'module view window'; break; }
+        } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  if (found.win) {
+    try {
+      const list = views('CCUIModuleCollectionView') || [];
+      for (let i = 0; i < list.length; i++) {
+        try { if (list[i].window() === found.win) { found.stock = list[i]; break; } } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  return found.win ? found : null;
+}
+function ccFindControlCenterWindow() {
+  const f = ccFindControlCenter();
+  return f ? f.win : null;
+}
+// Whether the stock Control Center is really on screen right now. The window being there is not enough: on
+// iOS 27 the control center window exists (not hidden) while it is closed too, so the stock module grid is
+// asked: it is hidden while Control Center is put away. Without a module grid to ask, the window is taken
+// at its word (that is what ControlCenter18 relies on), and a programmatic open still shows the sheet.
+function ccStockOnScreen(f) {
+  if (!f || !f.win) return false;
+  const st = f.stock;
+  if (st) {
+    let h = null;
+    try { const v = cc27Send(st, 'isHidden'); if (v !== null && v !== undefined) h = !!v; } catch (e) { h = null; }
+    if (h !== null) return !h;
+  }
+  return true;
 }
 function ccSizeOf() {
   let W = cc27Num(typeof device !== 'undefined' ? device.width : 393, 393);
@@ -805,8 +838,11 @@ function ccBuild() {
 // dismisses it because the sheet sits inside it).
 function ccAttach() {
   if (!panel.root) return false;
-  const win = ccFindControlCenterWindow();
-  if (!win) return false;
+  const f = ccFindControlCenter();
+  if (!f || !f.win) return false;
+  const win = f.win;
+  panel.hostName = f.name;
+  panel.hostStock = f.stock;
   const b = ccSizeOf();
   if (b[0] !== panel.W || b[1] !== panel.H) {
     panel.W = b[0]; panel.H = b[1];
@@ -825,12 +861,21 @@ function ccAttach() {
   try { win.bringSubviewToFront_(panel.root); } catch (e) {}
   return true;
 }
+// The stock module grid is hidden while our sheet covers it, and put back the moment the sheet goes: the
+// stock Control Center stays the one that opens and closes, it is only covered.
+function ccStockHidden(hide) {
+  if (panel.stockHidden === hide) return;
+  const st = panel.hostStock;
+  if (!st) return;
+  try { cc27Send(st, 'setHidden:', [!!hide]); panel.stockHidden = !!hide; } catch (e) { cc27Warn('stock: ' + e); }
+}
 function ccOpen() {
   if (ccState.open || !ccState.enabled) return;
   if (!panel.built) ccBuild();
   if (!panel.built || !panel.root) return;
   if (!ccAttach()) { cc27Log('open: no Control Center window to place the sheet in'); return; }
   cc27Send(panel.root, 'setHidden:', [false]);
+  ccStockHidden(true);
   ccRefreshMedia();
   ccState.open = true;
   ccHaptic(0);
@@ -842,6 +887,7 @@ function ccClose() {
   ccDropTouch();
   ccClosePopup();
   cc27Send(panel.root, 'setHidden:', [true]);
+  ccStockHidden(false);
   if (panel.scroll) { try { panel.scroll.setContentOffset_([0, 0]); } catch (e) {} }
   cc27Log('closed');
 }
@@ -857,6 +903,8 @@ function ccRelayout() {
   if (wasOpen) ccClose();
   try { panel.root.removeFromSuperview(); } catch (e) {}
   panel.hostWindow = null;
+  panel.hostStock = null;
+  panel.stockHidden = false;
   panel.built = false;
   ccBuild();
   if (wasOpen) ccOpen();
@@ -1105,6 +1153,19 @@ function ccReadGesture(event) {
 }
 
 // ====================================================================== hooks and lifecycle
+// The panel is opened by the stock Control Center itself: while the stock module grid is on screen the sheet
+// is built, put into that window and shown; while it is put away the sheet is hidden. Before any of that can
+// happen the panel is marked as shown, so the first tick does not read the hidden stock grid as "Control
+// Center is closed" and close the sheet the moment it is attached.
+function ccFollow(f) {
+  const shown = ccStockOnScreen(f);
+  if (shown) {
+    if (!ccState.open) ccOpen();
+    else if (panel.hostWindow !== f.win || panel.hostStock !== f.stock) { ccAttach(); ccStockHidden(true); }
+  } else if (ccState.open) {
+    ccClose();
+  }
+}
 let ccHooksInstalled = false;
 function ccInstallHooks() {
   if (ccHooksInstalled) return;
@@ -1123,21 +1184,16 @@ function ccInstallHooks() {
 
 function ccStart() {
   ccInstallHooks();
+  ccState.open = true;
   const timers = [];
   // a one-second refresh of the live states: toggles that the system changes behind our back, the player
   timers.push(every(1, function () {
     try {
-      // the stock Control Center opens and closes on its own: follow its window
+      // the stock Control Center opens and closes on its own: follow its window and its module grid
       if (!ccState.enabled) return;
-      const win = ccFindControlCenterWindow();
-      if (!win) { if (ccState.open) ccClose(); return; }
-      if (!ccState.open) {
-        if (!panel.built) ccBuild();
-        if (!panel.built) return;
-        ccOpen();
-      } else if (panel.hostWindow !== win) {
-        ccAttach();
-      }
+      const f = ccFindControlCenter();
+      if (!f) { if (ccState.open) ccClose(); return; }
+      ccFollow(f);
       for (let i = 0; i < panel.tiles.length; i++) {
         const t = panel.tiles[i];
         if (t.kind === 'round' || t.kind === 'toggle') {
@@ -1161,6 +1217,8 @@ function ccStop() {
   ccClose();
   try { if (panel.root) panel.root.removeFromSuperview(); } catch (e) {}
   panel.hostWindow = null;
+  panel.hostStock = null;
+  panel.stockHidden = false;
   ccDropTouch();
   ccClosePopup();
 }

@@ -51,6 +51,13 @@ const SYSTEM = {
   wifi: true, bluetooth: false, airplane: false, focus: false, rotation: false,
   mirroring: false, flashlight: false, brightness: 0.7, volume: 0.4, playing: false
 };
+// The system controllers are one object each (sharedInstance): the script calls sharedInstance() again for
+// every read and every write, so the stand-in answers with the same state object every time.
+const SYSTEM_STATES = {};
+function __systemState(clsName) {
+  if (!SYSTEM_STATES[clsName]) SYSTEM_STATES[clsName] = { cls: clsName, shared: true };
+  return SYSTEM_STATES[clsName];
+}
 const WINDOWS = [];
 let nextHost = 1;
 function host(clsName) {
@@ -58,17 +65,23 @@ function host(clsName) {
     id: nextHost++, cls: clsName, tag: 0, subs: [], frame: [0, 0, 10, 10], hidden: false,
     text: '', phase: 0, x: 0, y: 0, touches: []
   };
+  return __hostFor(st);
+}
+// one stand-in object per state: a window handed out by -[UIApplication windows] and the same window a view
+// answers in -window must be the very same object (the script compares them with ===)
+const __hostCache = new Map();
+function __hostFor(st) {
+  if (__hostCache.has(st)) return __hostCache.get(st);
+  const clsName = st.cls;
   const send = (s, a) => __send(st, s, a || []);
-  const o = {
-    call: (s, ...a) => send(s, a),
-    toString: () => 'host(' + clsName + ')'
-  };
-  return new Proxy(o, {
+  const desc = () => 'host(' + clsName + ')' + (clsName === 'UIWindow' ? '#window(' + st.id + ')' : '');
+  const o = { call: (s, ...a) => send(s, a), toString: desc };
+  const h = new Proxy(o, {
     get(t, k) {
       if (typeof k !== 'string') return undefined;
       if (k === '__st') return st;
       if (k === 'call') return (s, ...a) => send(s, a);
-      if (k === 'toString') return () => 'host(' + clsName + ')';
+      if (k === 'toString') return desc;
       if (k === 'frame' || k === 'bounds') return () => st.frame.slice();
       if (k === 'text') return () => st.text;
       if (k === 'tag') return () => st.tag;
@@ -76,6 +89,8 @@ function host(clsName) {
       return (...a) => send(k, a);
     }
   });
+  __hostCache.set(st, h);
+  return h;
 }
 function __send(st, s, a) {
   const sel = String(s);
@@ -91,15 +106,26 @@ function __send(st, s, a) {
   if (sel === 'setY:') { st.y = Number(a[0]) || 0; return undefined; }
   if (sel === 'setTouches:') { st.touches = (a[0] || []).map(x => x && x.__st ? x.__st : x); return undefined; }
   if (sel === 'removeFromSuperview') { st.removed = true; return undefined; }
+  // STOCK is the stock module grid the stand-in hands out from __views() (its state is stockSt in the dry run)
   if (sel === 'addSubview:') { if (a[0] && a[0].__st) st.subs.push(a[0].__st); return undefined; }
   if (sel === 'bringSubviewToFront:') { return undefined; }
   if (sel === 'setBackgroundColor:') { st.bg = a[0]; return undefined; }
   if (sel === 'setText:') { st.text = String(a[0]); return undefined; }
   if (sel === 'respondsToSelector:') return true;
   if (sel === 'description') return 'host(' + st.cls + ')';
-  if (sel === 'sharedInstance' || sel === 'sharedTelephonyManager') return host('SBShared');
-  if (sel === 'windows') return WINDOWS.map(w => host('UIWindow'));
-  if (sel === 'rootViewController') return host('CCUIContentModuleContainerViewController');
+  if (sel === 'sharedInstance' || sel === 'sharedTelephonyManager') return __hostFor(__systemState(st.cls));
+  if (sel === 'windows') {
+    // the windows of SpringBoard, the same objects every time: the script compares window identity
+    return WINDOWS.map(w => __hostFor(w));
+  }
+  if (sel === 'rootViewController') {
+    if (typeof st.rootVC === 'string') return host(st.rootVC);
+    return host('CCUIContentModuleContainerViewController');
+  }
+  if (sel === 'window') {
+    if (typeof st.winIndex === 'number' && WINDOWS[st.winIndex]) return __hostFor(WINDOWS[st.winIndex]);
+    return null;
+  }
   if (sel === 'windowScene') return host('UIWindowScene');
   if (sel === 'mainScreen') return host('UIScreen');
   if (sel === 'brightness') return SYSTEM.brightness;
@@ -151,7 +177,7 @@ function __cls(name) {
         init: () => host(name)
       });
       if (k === 'sharedApplication') return () => host('UIApplication');
-      if (k === 'sharedInstance' || k === 'sharedTelephonyManager') return () => host('SBShared');
+      if (k === 'sharedInstance' || k === 'sharedTelephonyManager') return () => __hostFor(__systemState(name));
       if (k === 'mainScreen') return () => host('UIScreen');
       if (k === 'systemImageNamed:') return (n) => host('UIImage');
       if (k === 'colorWithWhite:alpha:') return () => host('UIColor');
@@ -168,7 +194,11 @@ function __cls(name) {
   });
 }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
-function __views(n) { return []; }
+function __views(n) {
+  if (n === 'CCUIModuleCollectionView' && STOCK) return [STOCK];
+  return [];
+}
+let STOCK = null;
 function __after(t, f, rep) { TIMERS.push([t, f, rep]); return () => {}; }
 function __pref(k) { return Object.prototype.hasOwnProperty.call(PREFS, k) ? PREFS[k] : undefined; }
 function __onPrefs(f) { PREFS_FN = f; }
@@ -205,9 +235,19 @@ try {
   // the stock Control Center opens: its window answers as the CCUIContentModuleContainerViewController one,
   // so the script finds it by name and places the sheet there; a tick then runs ccOpen()
   const ccSt = { cls: 'UIWindow', tag: 0, subs: [], frame: [0, 0, 393, 852], hidden: false, text: '', phase: 0, x: 0, y: 0, touches: [] };
-  ccSt.rootViewController = 'CCUIContentModuleContainerViewController';
+  ccSt.rootVC = 'CCUIContentModuleContainerViewController';
   WINDOWS.push(ccSt);
+  // the stock module grid inside that window: hidden while the stock Control Center is put away.
+  // WINDOWS holds the window states; a view's -window answers the very object -[UIApplication windows]
+  // hands out, so the script's identity checks (===) work as they do on the device.
+  const stockSt = { cls: 'CCUIModuleCollectionView', tag: 0, subs: [], frame: [0, 0, 393, 852], hidden: true, text: '', phase: 0, x: 0, y: 0, touches: [], winIndex: 0 };
+  STOCK = __hostFor(stockSt);
   for (let pass = 0; pass < 4; pass++) tick(0.5);
+  const openedWhileStockPutAway = LINES.some(l => l.indexOf('open ') >= 0);
+  // the stock Control Center opens: its module grid stops being hidden; a tick then opens the sheet over it
+  stockSt.hidden = false;
+  for (let pass = 0; pass < 4; pass++) tick(0.5);
+  const hiddenWhileOpen = stockSt.hidden;
   if (sendHook) {
     press(mainWin, sendHook[2], 370, 20, [0, 1]);
     press(mainWin, sendHook[2], 370, 90, [2, 3]);
@@ -215,7 +255,10 @@ try {
     press(mainWin, sendHook[2], 40, 250, [0, 3]);
     for (let pass = 0; pass < 4; pass++) tick(0.5);
   }
-  process.stdout.write(JSON.stringify({ hooks: HOOKS.map(h => h[0] + " -" + h[1]), lines: LINES, wifi: SYSTEM.wifi, windows: WINDOWS.length, subs: ccSt.subs.length, timers: TIMERS.length }) + "\n");
+  // the stock Control Center closes again: the sheet goes with it and the stock grid is back
+  stockSt.hidden = true;
+  for (let pass = 0; pass < 4; pass++) tick(0.5);
+  process.stdout.write(JSON.stringify({ hooks: HOOKS.map(h => h[0] + " -" + h[1]), lines: LINES, wifi: SYSTEM.wifi, windows: WINDOWS.length, subs: ccSt.subs.length, timers: TIMERS.length, openedWhileStockPutAway: openedWhileStockPutAway, hiddenWhileOpen: hiddenWhileOpen, stockHiddenAfterClose: stockSt.hidden }) + "\n");
 } catch (e) {
   process.stdout.write(JSON.stringify({ error: String(e), lines: LINES }) + "\n");
 }
@@ -262,7 +305,7 @@ def main():
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", pkg.get("id", "")) is not None, "id is a valid jinsb identifier")
     check(pkg.get("id") == "com.urzex.controlcenter27", "id is com.urzex.controlcenter27")
     check(pkg.get("name") == "ControlCenter27", "name is ControlCenter27")
-    check(pkg.get("version") == "1.1.0", "version is 1.1.0")
+    check(pkg.get("version") == "1.1.1", "version is 1.1.1")
     kinds = {"switch", "slider", "text", "choice", "note"}
     keys = set()
     for r in pkg.get("prefs", []):
@@ -300,6 +343,7 @@ def main():
     for r in pkg.get("prefs", []):
         if r.get("kind") != "note":
             prefs[r.get("key")] = r.get("default")
+    check(all(k in prefs for k in PREFS), "prefs of the manifest cover the settings the script reads")
 
     tmp = tempfile.mkdtemp()
     try:
@@ -324,6 +368,9 @@ def main():
             check(any(l.startswith("[ControlCenter27]") and "sheet placed in" in l for l in lines), "dry run: the sheet was placed in the Control Center window")
             check(res.get("windows", 0) >= 1, "dry run: the Control Center window was found")
             check(res.get("subs", 0) >= 1, "dry run: the sheet became a subview of that window")
+            check(res.get("openedWhileStockPutAway") is False, "dry run: the sheet stays down while the stock Control Center is put away")
+            check(res.get("hiddenWhileOpen") is True, "dry run: the stock module grid is hidden while the sheet covers it")
+            check(res.get("stockHiddenAfterClose") is True, "dry run: the stock module grid is put back (left as the stock Control Center had it) after the sheet closes")
             check(res.get("wifi") is False, "dry run: the tap on Wi-Fi reached the system controller")
             errs = [l for l in lines if ("err" in l.lower() or "fail" in l.lower())]
             check(not errs, "dry run: no warnings" + (" (" + " | ".join(errs) + ")" if errs else ""))
