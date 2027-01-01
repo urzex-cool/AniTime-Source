@@ -261,11 +261,9 @@ function makeHost(slot, bid) {
     if (!scene) {
       let ids = "";
       try { ids = listOf(sdmsg(sm, "scenes")).map(function (s) { return String(sdmsg(s, "identifier")); }).join(","); } catch (e) { ids = "?"; }
-      const SC = sdcls("FBSceneManager"), OBJ = sceneManager();
-      let ks = "", kk = "";
-      try { ks = Object.keys(SC || {}).join(","); } catch (e) {}
-      try { kk = Object.keys(OBJ || {}).join(","); } catch (e) {}
-      sdlog(slot + ": no FBScene for " + bid + " [scenes: " + ids + "] cls keys " + ks + " obj keys " + kk + " sm " + (OBJ ? "y" : "n"));
+      let raw = "";
+      try { raw = String(sdmsg(sm, "scenes")); } catch (e) { raw = "err " + e; }
+      sdlog(slot + ": no FBScene for " + bid + " [scenes: " + ids + "] raw " + raw + " len " + listOf(sdmsg(sm, "scenes")).length);
       return null;
     }
     const pm = sdmsg(scene, "uiPresentationManager");
