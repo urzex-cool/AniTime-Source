@@ -106,7 +106,7 @@ function sdlog(s) { SD_LOG.push(String(s)); LOGS.push("[sd] " + s); }
 function sceneFor(bid) {
   // the stand-in: a scene for every app that was opened (APPS), made when first asked for
   if (!APPS[bid]) return null;
-  if (!SCENES[bid]) {
+  if (!Object.prototype.hasOwnProperty.call(SCENES, bid)) {
     SCENES[bid] = {
       identifier: () => "scene." + bid,
       uiPresentationManager: () => wrap({
@@ -123,7 +123,8 @@ function sceneFor(bid) {
 // The stand-in: a class is an object with -alloc and +call(sel, ...), the way jinsb's cls() gives
 // one; an object made by the script answers obj.foo_(...) directly as well as obj.call("foo:", ...).
 function wrap(x) { return x; }
-function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }const SD_CLASSES = {
+function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; return C; }
+const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
     sceneWithIdentifier_: (id) => { const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : ""; return bid && APPS[bid] ? wrap(sceneFor(bid)) : null; },
