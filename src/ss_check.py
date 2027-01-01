@@ -97,7 +97,10 @@ class StandPresenter {
   presentationView() { if (!this.view) this.view = newPresenterView(this.bid); return this.view; }
   call(sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; }
 }
+const SD_LOG = [];
+function sdlog(s) { SD_LOG.push(String(s)); }
 function sceneFor(bid) {
+  // the stand-in: a scene for every app that was opened (APPS), made when first asked for
   if (!APPS[bid]) return null;
   if (!SCENES[bid]) {
     SCENES[bid] = {
@@ -107,7 +110,7 @@ function sceneFor(bid) {
       })
     };
   }
-  return wrap(SCENES[bid]);
+  return SCENES[bid];
 }
 // jinsb: a class answers .call(sel, ...args) and an object its selector as a method (obj.foo_()), so
 // the stand-in's class table is called with call(cls, "sharedInstance") and its objects are the
