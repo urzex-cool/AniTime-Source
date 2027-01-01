@@ -225,6 +225,28 @@ Settings: `cornerRadius` (pt), `sliderRadius` (pt), `blurAlpha`, `hideGlassBorde
 `src/cc16_check.py` is its check: the manifest, `node --check`, plain ASCII, and a dry run against
 stand-ins for the bridge (the hooks, the restyle pass, the log lines).
 
+## GlassIsland (a glass Dynamic Island that takes notifications)
+
+**GlassIsland** (`com.urzex.glassisland`) gives the Dynamic Island a frosted glass look and pulls
+incoming notification banners into it — `src/glassisland.js` + `src/glassisland.json`.
+
+* **The island.** `SBSystemApertureContainerView`, `_SBSystemAperturePlatterView` and
+  `SAUIElementView` get a translucent `UIBlurEffect` backdrop (tagged, made once), a thin border and
+  the `continuous` corner curve; `glassAlpha` and `borderWidth` set how strong they are.
+* **The banners.** `NCNotificationShortLookView`'s `-layoutSubviews` moves a banner into a compact
+  pill at `y = 11`, capped in height, and gives it the same glass and border; with `showInIsland` off
+  it only lifts it under the island (`compactBanners`).
+* **The glow.** With `glowEnabled` on, the island and the banner get a shadow of the app's own
+  colour (a small table of bundle names, Telegram, WhatsApp, YouTube, Mail, Ozon and others, the rest
+  a soft blue) for 3.5 s, then back to the idle border.
+* **Nothing of its own.** No window, no touch handling: the island's and the banners' own tap, swipe
+  and quick reply keep working. The hooks go in at load, as AniTime's do; the switch in Tweaks turns
+  it off.
+
+Settings: `showInIsland`, `glassAlpha`, `borderWidth`, `glowEnabled`, `glowStrength`, `compactBanners`.
+`src/gi_check.py` is its check: the manifest, `node --check`, plain ASCII, and a dry run against
+stand-ins for the bridge (the four hooks, the log lines).
+
 ## Repository
 
 ```
@@ -246,6 +268,9 @@ src/
   ios16cc.js               ClassicCC16 for jinsb (the iOS 16 look for Control Center): the script
   ios16cc.json             its package (prefs: cornerRadius, sliderRadius, blurAlpha, hideGlassBorders)
   cc16_check.py            the checks for ClassicCC16 (manifest, syntax, a dry run)
+  glassisland.js           GlassIsland for jinsb (glass Dynamic Island with notifications): the script
+  glassisland.json         its package (prefs: showInIsland, glassAlpha, borderWidth, glowEnabled, glowStrength, compactBanners)
+  gi_check.py              the checks for GlassIsland (manifest, syntax, a dry run)
   fetcher.py               fetches the 12 GIFs, builds everything (what the workflow runs)
   make_payload.py          template + gifs/sprites.json -> src/tweak.js
   refresh_repo.py          tweak.js + package.json -> repo.json (and tweak.built.js)

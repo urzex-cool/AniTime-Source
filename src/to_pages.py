@@ -23,8 +23,8 @@ INDEX = """<!doctype html>
 </style>
 <h1>AniTime Source for jinsb</h1>
 <p>Script tweaks for jinsb on iOS 27.0 - 27.2.x: the AniTime lock screen clock, ControlCenter18,
-SnowBoard, CloseAll, SplitScreen Duo (a vertical split of two independent windows) and ClassicCC16
-(the iOS 16 look for Control Center).</p>
+SnowBoard, CloseAll, SplitScreen Duo (a vertical split of two independent windows), ClassicCC16
+(the iOS 16 look for Control Center) and GlassIsland (notifications inside a glass Dynamic Island).</p>
 <p>In jinsb: <b>Sources</b> tab &rarr; <b>+</b> &rarr; paste this address:</p>
 <pre id="url">%s</pre>
 <p>Then open the tweak you want in that source and tap <b>Get</b>.</p>

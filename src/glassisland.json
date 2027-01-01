@@ -1,0 +1,17 @@
+{
+  "id": "com.urzex.glassisland",
+  "name": "GlassIsland",
+  "version": "1.1.0",
+  "author": "urzex-cool · порт для jinsb",
+  "section": "Status Bar",
+  "description": "Dynamic Island в стиле матового стекла на iOS 27.0 - 27.2.x: раскрытый остров получает полупрозрачный блюр и тонкую обводку, входящие баннеры уведомлений превращаются в компактную капсулу внутри острова у верхнего края экрана, а контур острова и уведомления на 3,5 секунды подсвечивается цветом приложения (Telegram, WhatsApp, YouTube, Почта, Ozon и другие). Собственного окна нет: твик правит только существующие вью острова и баннеров, поэтому родные тап, свайп-закрытие и раскрытие с быстрым ответом работают как раньше.",
+  "prefs": [
+    { "key": "showInIsland", "title": "Показывать все уведомления внутри острова", "kind": "switch", "default": true },
+    { "key": "glassAlpha", "title": "Прозрачность стекла острова", "kind": "slider", "default": 0.50, "min": 0.15, "max": 0.90, "step": 0.01 },
+    { "key": "borderWidth", "title": "Толщина обводки острова (pt)", "kind": "slider", "default": 0.75, "min": 0.0, "max": 2.5, "step": 0.05 },
+    { "key": "glowEnabled", "title": "Свечение контура цветом приложения", "kind": "switch", "default": true },
+    { "key": "glowStrength", "title": "Яркость свечения", "kind": "slider", "default": 0.85, "min": 0.2, "max": 1.0, "step": 0.05 },
+    { "key": "compactBanners", "title": "Компактные баннеры под островом", "kind": "switch", "default": true },
+    { "key": "", "kind": "note", "title": "GlassIsland перекрашивает штатный Dynamic Island: SBSystemApertureContainerView, _SBSystemAperturePlatterView и SAUIElementView получают полупрозрачный блюр (UIBlurEffect) и обводку, а баннеры NCNotificationShortLookView переносятся в капсулу у верхнего края (y = 11) и подкрашиваются цветом приложения из встроенной таблицы. Твик не создаёт собственных окон и не перехватывает касания, поэтому родные жесты острова и уведомлений сохраняются. Настройки применяются сразу; строки GlassIsland видны во вкладке логов jinsb." }
+  ]
+}

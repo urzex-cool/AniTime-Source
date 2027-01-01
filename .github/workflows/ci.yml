@@ -19,3 +19,4 @@ jobs:
           python3 src/ca_check.py
           python3 src/ss_check.py
           python3 src/cc16_check.py
+          python3 src/gi_check.py
