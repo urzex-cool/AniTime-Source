@@ -145,8 +145,8 @@ function sdclamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 function prefStr(k, d) { const v = pref(k); return (v === null || v === undefined) ? d : String(v); }
 function listOf(x) {
   if (!x) return [];
-  try { if (x.allObjects) x = x.allObjects(); } catch (e) {}
-  if (x && x.length !== undefined) return x;
+  try { if (typeof x.allObjects === "function") x = x.allObjects(); } catch (e) {}
+  if (x && typeof x.length === "number") return x;
   try { if (typeof x.count === "function" && typeof x.objectAtIndex_ === "function") { const n = Number(x.count()); const out = []; for (let i = 0; i < n; i++) { const o = x.objectAtIndex_(i); if (o) out.push(o); } return out; } } catch (e) {}
   return [];
 }
