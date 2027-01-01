@@ -120,12 +120,7 @@ function sceneFor(bid) {
 // makes another object returns it wrapped, and a class's .call(cls, sel, ...) makes one too.
 // The stand-in: a class is an object with -alloc and +call(sel, ...), the way jinsb's cls() gives
 // one; an object made by the script answers obj.foo_(...) directly as well as obj.call("foo:", ...).
-function wrap(x) {
-  if (!x || typeof x !== "object") return x;
-  const w = Object.create(x);
-  w.__w = true;
-  return w;
-}
+function wrap(x) { return x; }
 function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
