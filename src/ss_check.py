@@ -50,6 +50,8 @@ function viewClass() {
   SV.prototype.setFrame_ = function (f) { this.frame = f.slice(); return this; };
   SV.prototype.setTag_ = function (t) { this.tag = t; WINDOWS.push(this); return this; };
   SV.prototype.tag = function () { return this.tag; };
+  // a jinsb proxy answers the selector directly (obj.setHidden_(true)) and .call("setHidden:", ...)
+  SV.prototype.call = function (sel) { const f = this[sel]; return typeof f === "function" ? f.apply(this, [].slice.call(arguments, 1)) : null; };
   SV.prototype.setHidden_ = function (h) { this.hidden = !!h; return this; };
   SV.prototype.setBackgroundColor_ = function (c) { this.bg = c; return this; };
   SV.prototype.setClipsToBounds_ = function (v) { this.clips = !!v; return this; };
@@ -122,19 +124,15 @@ function wrap(x) {
   if (!x || typeof x !== "object") return x;
   const w = Object.create(x);
   w.__w = true;
-  w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
   return w;
 }
 function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }
 const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
-  // FBSceneManager: the scene the app's bundle id names (once the app was opened); -sceneWithIdentifier:
-  // by our own scene id, as on a device
-  FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => {
-      const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : "";
-      if (bid && APPS[bid]) return wrap(sceneFor(bid));
-      return null;
-    }, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
+  FBSceneManager: { sharedInstance: () => wrap({
+    sceneWithIdentifier_: (id) => { const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : ""; return bid && APPS[bid] ? wrap(sceneFor(bid)) : null; },
+    scenes: () => Object.keys(SCENES).map((k) => wrap(SCENES[k]))
+  }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
   NSUserDefaults: { standardUserDefaults: () => wrap({
     setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
