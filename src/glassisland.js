@@ -1,5 +1,5 @@
 // ======================================================================
-// GlassIsland v1.2.3 for jinsb (iOS 27.0 - 27.2.x)
+// GlassIsland v1.2.4 for jinsb (iOS 27.0 - 27.2.x)
 // Fixes from live v1.2.2 log & screenshots:
 //   - Confirmed UIGlassEffect=true on iOS 27.2
 //   - Confirmed _SBSystemAperturePlatterView does not exist; real view is
@@ -156,20 +156,130 @@ function giDumpLayerOnce(label, view) {
   } catch (e) {}
 }
 
+// The short class name of an object: the description's part before the first ':' (or the address).
+function giClsShort(obj) {
+  if (!obj) return "nil";
+  try {
+    const d = String(giMsg(obj, "description") || "");
+    let s = d;
+    const i = s.indexOf(":");
+    if (i > 0) s = s.substring(0, i);
+    s = s.replace("<", "").replace(">", "").trim();
+    if (!s) return "Unknown";
+    return s;
+  } catch (e) { return "Unknown"; }
+}
+
+// A list of the classes of up to max entries of a subview / sublayer list, comma separated.
+function giSubNames(list, max) {
+  let parts = [];
+  if (!Array.isArray(list)) return "";
+  const n = Math.min(list.length, max || 6);
+  for (let i = 0; i < n; i++) parts.push(giClsShort(list[i]));
+  return parts.join(",");
+}
+
+// Every window of the app (or the active scene's) whose class or description says it is part of
+// the aperture / island / status bar: the window that may paint the black area behind the island.
+function giDumpWindows() {
+  try {
+    const appCls = giCls("UIApplication");
+    const app = appCls ? giMsg(appCls, "sharedApplication") : null;
+    if (!app) { giLog("WIN none (no UIApplication)"); return; }
+
+    let wins = [];
+    const scenes = giMsg(app, "connectedScenes");
+    if (Array.isArray(scenes)) {
+      for (let s = 0; s < scenes.length; s++) {
+        const ws = giMsg(scenes[s], "windows");
+        if (Array.isArray(ws)) {
+          for (let i = 0; i < ws.length; i++) wins.push(ws[i]);
+        }
+      }
+    }
+    if (!wins.length) {
+      const wl = giMsg(app, "windows");
+      if (Array.isArray(wl)) wins = wl;
+    }
+
+    let seen = 0;
+    for (let i = 0; i < wins.length; i++) {
+      const w = wins[i];
+      if (!w) continue;
+      const cls = giClsShort(w);
+      const desc = String(giMsg(w, "description") || "");
+      const hit = cls.indexOf("Aperture") >= 0 || cls.indexOf("Island") >= 0 ||
+        cls.indexOf("SystemAperture") >= 0 || cls.indexOf("StatusBar") >= 0 ||
+        desc.indexOf("Aperture") >= 0 || desc.indexOf("Island") >= 0 ||
+        desc.indexOf("SystemAperture") >= 0 || desc.indexOf("StatusBar") >= 0;
+      if (!hit) continue;
+      const subs = giMsg(w, "subviews");
+      giLog("WIN " + cls + " " + giSizeStr(w) +
+        " level=" + giNum(giMsg(w, "windowLevel"), 0) +
+        " hidden=" + !!giMsg(w, "isHidden") +
+        " subs=[" + giSubNames(subs, 6) + "]");
+      seen++;
+    }
+    if (!seen) giLog("WIN none matched (" + wins.length + " window(s))");
+  } catch (e) {
+    giLog("WIN err: " + e);
+  }
+}
+
+// The direct subviews of the expanded island: which one is opaque or paints a background of its own.
+function giDumpInnerViews(view) {
+  try {
+    const subs = giMsg(view, "subviews");
+    if (!Array.isArray(subs)) return;
+    const limit = Math.min(subs.length, 4);
+    for (let i = 0; i < limit; i++) {
+      const sub = subs[i];
+      if (!sub) continue;
+      const layer = giMsg(sub, "layer");
+      giLog("INNER[" + i + "] " + giClsShort(sub) + " " + giSizeStr(sub) +
+        " bg=" + !!giMsg(sub, "backgroundColor") +
+        " layerBg=" + !!(layer && giMsg(layer, "backgroundColor")) +
+        " hasContents=" + !!(layer && giMsg(layer, "contents")) +
+        " hasMask=" + !!(layer && giMsg(layer, "mask")) +
+        " sublayers=[" + giSubNames(layer ? giMsg(layer, "sublayers") : null, 6) + "]");
+    }
+  } catch (e) {}
+}
+
+// The SAUIElementView instances of the island: they carry the app content of the expanded player.
+function giDumpElements() {
+  try {
+    const elems = views("SAUIElementView") || [];
+    const limit = Math.min(elems.length, 3);
+    for (let i = 0; i < limit; i++) {
+      const e = elems[i];
+      if (!e) continue;
+      const layer = giMsg(e, "layer");
+      giLog("ELEMENT[" + i + "] " + giClsShort(e) + " " + giSizeStr(e) +
+        " bg=" + !!giMsg(e, "backgroundColor") +
+        " layerBg=" + !!(layer && giMsg(layer, "backgroundColor")) +
+        " subs=[" + giSubNames(giMsg(e, "subviews"), 6) + "]");
+    }
+  } catch (e) {}
+}
+
 function giDumpContextOnce(view) {
   if (giDumpedExpanded) return;
   giDumpedExpanded = true;
   try {
+    giDumpWindows();
     giDumpLayerOnce("Container", view);
+    giDumpInnerViews(view);
+    giDumpElements();
     const sup = giMsg(view, "superview");
     if (sup) {
-      giLog("SUPERVIEW " + giClassName(sup) + " " + giSizeStr(sup) + " opaque=" + giMsg(sup, "isOpaque"));
+      giLog("SUPERVIEW " + giClsShort(sup) + " " + giSizeStr(sup) + " opaque=" + giMsg(sup, "isOpaque"));
       const supSubs = giMsg(sup, "subviews");
       if (Array.isArray(supSubs)) {
         const limit = Math.min(supSubs.length, 8);
         for (let i = 0; i < limit; i++) {
           const s = supSubs[i];
-          giLog("  SUP_SUB " + giClassName(s) + " " + giSizeStr(s) + " opaque=" + giMsg(s, "isOpaque"));
+          giLog("  SUP_SUB " + giClsShort(s) + " " + giSizeStr(s) + " opaque=" + giMsg(s, "isOpaque"));
         }
       }
       giDumpLayerOnce("Superview", sup);
@@ -499,7 +609,7 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v1.2.3 hooks ready");
+  giLog("v1.2.4 hooks ready");
 }
 
 giInstallHooks();
@@ -514,7 +624,7 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v1.2.3 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
+giLog("v1.2.4 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
   " Container=" + !!giCls("SBSystemApertureContainerView") +
   " Border=" + !!giCls("_SBSystemApertureContentBorderView") +
   " Banner=" + !!giCls("NCNotificationShortLookView"));
