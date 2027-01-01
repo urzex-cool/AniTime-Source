@@ -72,8 +72,10 @@ const SD_MENU = [
 function sdmsg(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
+  // the bridge's own names: obj.setFrame_(f) for "setFrame:", obj.addSubview_(v) for "addSubview:", and
+  // obj.call("setFrame:", f) as well; a name without ":" is the method's own name (setHidden_, sharedInstance)
   const key = sel.split(":").filter(function (s) { return s.length > 0; }).join("_") + "_";
-  const order = sel.indexOf(":") < 0 ? [sel] : [sel, key, key + "_"];
+  const order = sel.indexOf(":") < 0 ? [sel, key] : [key, sel];
   for (let i = 0; i < order.length; i++) {
     const m = obj[order[i]];
     if (typeof m === "function") { try { return m.apply(obj, a); } catch (e) {} }
