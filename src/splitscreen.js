@@ -87,7 +87,12 @@ function sdmsg(obj, sel, args) {
   return null;
 }
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
-function sdalloc(x) { return sdmsg(x, "alloc") || x; }
+function sdalloc(x) {
+  if (!x) return null;
+  const m = x.alloc;
+  if (typeof m === "function") { try { return m.call(x); } catch (e) {} }
+  return sdmsg(x, "alloc");
+}
 function sdwhite(w, a) { return sdmsg(sdcls("UIColor"), "colorWithWhite:alpha:", [w, a]); }
 function sdfont(size) { return sdmsg(sdcls("UIFont"), "systemFontOfSize:", [size]); }
 
