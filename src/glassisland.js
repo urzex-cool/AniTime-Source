@@ -1,29 +1,20 @@
 // ======================================================================
-// GlassIsland v2.0.1 for jinsb (iOS 27.0 - 27.2.x)
-// Concept Liquid Glass expanded player overlay:
-//   - When Dynamic Island expands (w >= 200 && h >= 70), fades native
-//     black container to alpha 0.02 (stays 100% touchable!) and shows
-//     a real native UIGlassEffect (style 1 clear) player card right
-//     on top at the exact same frame
-//   - Card has userInteractionEnabled=false so every tap (prev, pause,
-//     next, scrubber, AirPlay, collapse) passes straight through to
-//     iOS 27.2's real music controls
-//   - Reads live track title, artist, duration, elapsed, playing state
-//     and artwork from SBMediaController when available
-//   - Zero blocking windows, never calls makeKeyAndVisible, plain ASCII
-//   - Keeps notifications morphed into the island with app-colored glow
+// GlassIsland v2.0.2 for jinsb (iOS 27.0 - 27.2.x)
+// The native expanded player, with a real Liquid Glass sheet under it:
+//   - The island's own view (SBSystemApertureContainerView) is left alone at
+//     alpha 1.0: it shows the real track, artwork, timer and buttons
+//   - On expand (w >= 200 && h >= 70) an empty UIGlassEffect sheet is put
+//     behind it at the island's own window level and frame, and every other
+//     SBSystemApertureWindow is faded out (one of them paints the black slab)
+//   - Nothing of ours is drawn inside the player: no fake labels or icons
+//   - No SBMediaController calls (iOS 27.2 does not answer them: no spam)
+//   - Notifications still morph into the island with an app-colored glow
+//   - Plain ASCII only, hooks install immediately, no ObjC blocks
 // ======================================================================
 
 const GI_DEFAULT_ALPHA = 0.14;
 const GI_DEFAULT_BORDER = 0.70;
 const GI_DEFAULT_GLOW = 0.85;
-const GI_TAG_ART = 170027101;
-const GI_TAG_TITLE = 170027102;
-const GI_TAG_ARTIST = 170027103;
-const GI_TAG_ELAPSED = 170027104;
-const GI_TAG_REMAIN = 170027105;
-const GI_TAG_FILL = 170027106;
-const GI_TAG_PLAY = 170027107;
 const GI_TAG_GLASS = 170027108;
 
 let giEnabled = true;
@@ -32,18 +23,10 @@ let giGlowActive = false;
 let giOverlayWin = null;
 let giCardView = null;
 let giGlassView = null;
-let giArtView = null;
-let giTitleLbl = null;
-let giArtistLbl = null;
-let giElapsedLbl = null;
-let giRemainLbl = null;
-let giTrackFill = null;
-let giTrackW = 240;
-let giPlayImg = null;
-let giLastPlaying = null;
 let giExpandedContainer = null;
 let giUsingNativeGlass = null;
-let giOverlayLogged = false;
+let giHiddenApertureWins = [];
+let giExpanding = false;
 
 const GI_APP_COLORS = {
   "telegram": [0.16, 0.65, 0.96],
@@ -88,6 +71,15 @@ function giMsg(obj, sel, args) {
   return null;
 }
 
+function giClassName(obj) {
+  if (!obj) return "nil";
+  try {
+    const d = String(giMsg(obj, "description") || "");
+    const i = d.indexOf(":");
+    return (i > 0 ? d.substring(0, i) : d).replace("<", "").replace(">", "").trim() || "Unknown";
+  } catch (e) { return "Unknown"; }
+}
+
 function giWhite(w, a) {
   return giMsg(giCls("UIColor"), "colorWithWhite:alpha:", [w, a]);
 }
@@ -115,27 +107,22 @@ function giPrefs() {
   };
 }
 
-function giFormatTime(sec) {
-  const s = Math.max(0, Math.floor(giNum(sec, 0)));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return m + ":" + (r < 10 ? "0" + r : String(r));
+function giAllWindows() {
+  let out = [];
+  try {
+    const app = giMsg(giCls("UIApplication"), "sharedApplication");
+    if (!app) return out;
+    const wins = giMsg(app, "windows");
+    if (Array.isArray(wins)) return wins;
+  } catch (e) {}
+  return out;
 }
 
-function giSymbol(name, size) {
-  const imgCls = giCls("UIImage");
-  if (!imgCls) return null;
-  let img = giMsg(imgCls, "systemImageNamed:", [name]);
-  if (!img) return null;
-  const cfgCls = giCls("UIImageSymbolConfiguration");
-  if (cfgCls && size) {
-    const cfg = giMsg(cfgCls, "configurationWithPointSize:weight:", [size, 4]);
-    if (cfg) {
-      const styled = giMsg(img, "imageByApplyingSymbolConfiguration:", [cfg]);
-      if (styled) img = styled;
-    }
-  }
-  return img;
+function giIsApertureWindow(w) {
+  if (!w) return false;
+  const cls = giClassName(w);
+  return cls.indexOf("SystemApertureWindow") >= 0 || cls.indexOf("ApertureWindow") >= 0 ||
+    cls.indexOf("SBSystemApertureWindow") >= 0;
 }
 
 function giCreateGlassEffect(tintAlpha) {
@@ -168,67 +155,26 @@ function giCreateGlassEffect(tintAlpha) {
   return null;
 }
 
-function giNewLabel(frame, fontSize, bold, color, align) {
-  const lCls = giCls("UILabel");
-  if (!lCls) return null;
-  const lbl = lCls.alloc().initWithFrame_(frame);
-  if (!lbl) return null;
-  giMsg(lbl, "setTextColor:", [color]);
-  const fCls = giCls("UIFont");
-  if (fCls) {
-    const font = bold
-      ? giMsg(fCls, "boldSystemFontOfSize:", [fontSize])
-      : giMsg(fCls, "systemFontOfSize:", [fontSize]);
-    if (font) giMsg(lbl, "setFont:", [font]);
-  }
-  giMsg(lbl, "setTextAlignment:", [align || 0]);
-  giMsg(lbl, "setUserInteractionEnabled:", [false]);
-  giMsg(lbl, "setNumberOfLines:", [1]);
-  return lbl;
-}
-
-function giNewIconView(frame, symbolName, pointSize, tint) {
-  const ivCls = giCls("UIImageView");
-  if (!ivCls) return null;
-  const iv = ivCls.alloc().initWithFrame_(frame);
-  if (!iv) return null;
-  const img = giSymbol(symbolName, pointSize);
-  if (img) giMsg(iv, "setImage:", [img]);
-  giMsg(iv, "setTintColor:", [tint]);
-  giMsg(iv, "setContentMode:", [1]);
-  giMsg(iv, "setUserInteractionEnabled:", [false]);
-  return iv;
-}
-
-// The window the island's container lives in: the overlay joins that window's scene, and its level
-// is one above it, so the card lands on top of the expanded player instead of behind it.
-function giOverlayLevel(hostWin) {
-  const base = giNum(giMsg(hostWin, "windowLevel"), 0);
-  return base + 1;
-}
-
-function giEnsureOverlay(targetFrame, hostWin) {
+// The glass sheet: an empty UIVisualEffectView with the system Liquid Glass, rounded and rimmed.
+// It carries no content of its own - the native island draws the real player on top of it.
+function giEnsureGlass(containerWin, targetFrame) {
   const x = giNum(targetFrame[0], 11);
   const y = giNum(targetFrame[1], 11);
   const w = Math.max(260, giNum(targetFrame[2], 371));
   const h = Math.max(150, giNum(targetFrame[3], 197));
   const p = giPrefs();
-  const level = giOverlayLevel(hostWin);
+  const level = giNum(giMsg(containerWin, "windowLevel"), 0);
 
   if (!giOverlayWin) {
     const wCls = giCls("UIWindow");
     if (!wCls) return null;
 
-    // The scene of the window the island is in, else the first window of the app
     let scene = null;
     try {
-      if (hostWin) scene = giMsg(hostWin, "windowScene");
+      if (containerWin) scene = giMsg(containerWin, "windowScene");
       if (!scene) {
-        const app = giMsg(giCls("UIApplication"), "sharedApplication");
-        const wins = app ? giMsg(app, "windows") : null;
-        if (Array.isArray(wins) && wins.length > 0) {
-          scene = giMsg(wins[0], "windowScene");
-        }
+        const wins = giAllWindows();
+        if (wins.length > 0) scene = giMsg(wins[0], "windowScene");
       }
     } catch (e) {}
 
@@ -243,6 +189,7 @@ function giEnsureOverlay(targetFrame, hostWin) {
     giMsg(giOverlayWin, "setBackgroundColor:", [giClear()]);
     giMsg(giOverlayWin, "setOpaque:", [false]);
     giMsg(giOverlayWin, "setUserInteractionEnabled:", [false]);
+    giMsg(giOverlayWin, "setHidden:", [true]);
 
     const vCls = giCls("UIView");
     giCardView = vCls.alloc().initWithFrame_([0, 0, w, h]);
@@ -271,115 +218,8 @@ function giEnsureOverlay(targetFrame, hostWin) {
       }
     }
 
-    // Top row: artwork + title + artist + waveform bars
-    const artCls = giCls("UIImageView");
-    if (artCls) {
-      giArtView = artCls.alloc().initWithFrame_([22, 22, 58, 58]);
-      giMsg(giArtView, "setTag:", [GI_TAG_ART]);
-      giMsg(giArtView, "setBackgroundColor:", [giWhite(1.0, 0.14)]);
-      giMsg(giArtView, "setContentMode:", [2]);
-      giMsg(giArtView, "setUserInteractionEnabled:", [false]);
-      const aLayer = giMsg(giArtView, "layer");
-      if (aLayer) {
-        giMsg(aLayer, "setCornerRadius:", [14]);
-        giMsg(aLayer, "setCornerCurve:", ["continuous"]);
-        giMsg(aLayer, "setMasksToBounds:", [true]);
-      }
-      const fallbackArt = giSymbol("music.note", 24);
-      if (fallbackArt) {
-        giMsg(giArtView, "setImage:", [fallbackArt]);
-        giMsg(giArtView, "setTintColor:", [giWhite(1.0, 0.75)]);
-      }
-      giMsg(giCardView, "addSubview:", [giArtView]);
-    }
-
-    const textW = Math.max(120, w - 156);
-    giTitleLbl = giNewLabel([94, 28, textW, 24], 16, true, giWhite(1.0, 0.96), 0);
-    if (giTitleLbl) {
-      giMsg(giTitleLbl, "setTag:", [GI_TAG_TITLE]);
-      giMsg(giTitleLbl, "setText:", ["Now Playing"]);
-      giMsg(giCardView, "addSubview:", [giTitleLbl]);
-    }
-
-    giArtistLbl = giNewLabel([94, 52, textW, 20], 14, false, giWhite(1.0, 0.62), 0);
-    if (giArtistLbl) {
-      giMsg(giArtistLbl, "setTag:", [GI_TAG_ARTIST]);
-      giMsg(giArtistLbl, "setText:", [""]);
-      giMsg(giCardView, "addSubview:", [giArtistLbl]);
-    }
-
-    // Minimalist white waveform bars on the right
-    const barHeights = [10, 18, 28, 20, 14, 9];
-    const waveX = w - 48;
-    for (let i = 0; i < barHeights.length; i++) {
-      const bh = barHeights[i];
-      const bar = vCls.alloc().initWithFrame_([waveX + i * 5, 50 - bh / 2, 2.5, bh]);
-      if (bar) {
-        giMsg(bar, "setBackgroundColor:", [giWhite(1.0, 0.90)]);
-        giMsg(bar, "setUserInteractionEnabled:", [false]);
-        const bl = giMsg(bar, "layer");
-        if (bl) giMsg(bl, "setCornerRadius:", [1.25]);
-        giMsg(giCardView, "addSubview:", [bar]);
-      }
-    }
-
-    // Middle row: elapsed + progress bar + remaining
-    giElapsedLbl = giNewLabel([18, 102, 42, 16], 12, false, giWhite(1.0, 0.58), 0);
-    if (giElapsedLbl) {
-      giMsg(giElapsedLbl, "setTag:", [GI_TAG_ELAPSED]);
-      giMsg(giElapsedLbl, "setText:", ["0:00"]);
-      giMsg(giCardView, "addSubview:", [giElapsedLbl]);
-    }
-
-    giTrackW = Math.max(120, w - 128);
-    const trackBg = vCls.alloc().initWithFrame_([64, 107, giTrackW, 6]);
-    if (trackBg) {
-      giMsg(trackBg, "setBackgroundColor:", [giWhite(1.0, 0.24)]);
-      giMsg(trackBg, "setUserInteractionEnabled:", [false]);
-      const tl = giMsg(trackBg, "layer");
-      if (tl) {
-        giMsg(tl, "setCornerRadius:", [3]);
-        giMsg(tl, "setMasksToBounds:", [true]);
-      }
-      giTrackFill = vCls.alloc().initWithFrame_([0, 0, Math.round(giTrackW * 0.25), 6]);
-      if (giTrackFill) {
-        giMsg(giTrackFill, "setTag:", [GI_TAG_FILL]);
-        giMsg(giTrackFill, "setBackgroundColor:", [giWhite(1.0, 0.92)]);
-        giMsg(giTrackFill, "setUserInteractionEnabled:", [false]);
-        const fl = giMsg(giTrackFill, "layer");
-        if (fl) giMsg(fl, "setCornerRadius:", [3]);
-        giMsg(trackBg, "addSubview:", [giTrackFill]);
-      }
-      giMsg(giCardView, "addSubview:", [trackBg]);
-    }
-
-    giRemainLbl = giNewLabel([w - 60, 102, 42, 16], 12, false, giWhite(1.0, 0.58), 2);
-    if (giRemainLbl) {
-      giMsg(giRemainLbl, "setTag:", [GI_TAG_REMAIN]);
-      giMsg(giRemainLbl, "setText:", ["-0:00"]);
-      giMsg(giCardView, "addSubview:", [giRemainLbl]);
-    }
-
-    // Bottom row: prev / play-pause / next / AirPlay icons aligned with native controls
-    const cy = h - 46;
-    const mid = w / 2;
-    const prevIcon = giNewIconView([mid - 84, cy - 16, 32, 32], "backward.fill", 22, giWhite(1.0, 0.95));
-    if (prevIcon) giMsg(giCardView, "addSubview:", [prevIcon]);
-
-    giPlayImg = giNewIconView([mid - 19, cy - 20, 38, 40], "pause.fill", 28, giWhite(1.0, 0.98));
-    if (giPlayImg) {
-      giMsg(giPlayImg, "setTag:", [GI_TAG_PLAY]);
-      giMsg(giCardView, "addSubview:", [giPlayImg]);
-    }
-
-    const nextIcon = giNewIconView([mid + 52, cy - 16, 32, 32], "forward.fill", 22, giWhite(1.0, 0.95));
-    if (nextIcon) giMsg(giCardView, "addSubview:", [nextIcon]);
-
-    const airIcon = giNewIconView([w - 52, cy - 14, 28, 28], "airplayaudio", 18, giWhite(1.0, 0.72));
-    if (airIcon) giMsg(giCardView, "addSubview:", [airIcon]);
-
     giMsg(giOverlayWin, "addSubview:", [giCardView]);
-    giLog("v2.0.1 glass overlay window ready");
+    giLog("v2.0.2 glass sheet ready");
   }
 
   giMsg(giOverlayWin, "setFrame:", [[x, y, w, h]]);
@@ -395,39 +235,39 @@ function giEnsureOverlay(targetFrame, hostWin) {
   return giOverlayWin;
 }
 
-// No SBMediaController calls here: on iOS 27.2 that class does not answer -trackTitle, -trackArtist,
-// -trackDuration, -trackElapsedTime or -artwork, and every such message is a "[BRIDGE] has no
-// method" line and a stall. Only the one safe question is asked (isPlaying), and the card keeps
-// the placeholder text it was built with.
-function giSyncMediaInfo() {
-  try {
-    const mcCls = giCls("SBMediaController");
-    if (!mcCls) return;
-    const mc = giMsg(mcCls, "sharedInstance");
-    if (!mc) return;
-
-    const playing = !!giMsg(mc, "isPlaying");
-    if (giPlayImg && giLastPlaying !== playing) {
-      giLastPlaying = playing;
-      const sym = giSymbol(playing ? "pause.fill" : "play.fill", 28);
-      if (sym) giMsg(giPlayImg, "setImage:", [sym]);
-    }
-  } catch (e) {}
+// Every other SBSystemApertureWindow is faded out while the island is expanded: one of them paints
+// the black slab behind the glass.
+function giHideOtherApertureWins(containerWin) {
+  giHiddenApertureWins = [];
+  const wins = giAllWindows();
+  let hidden = 0;
+  for (let i = 0; i < wins.length; i++) {
+    const w = wins[i];
+    if (!w || !giIsApertureWindow(w)) continue;
+    if (containerWin && giMsg(w, "isEqual:", [containerWin])) continue;
+    giMsg(w, "setAlpha:", [0.0]);
+    giHiddenApertureWins.push(w);
+    hidden++;
+  }
+  return hidden;
 }
 
-function giHideOverlay() {
-  if (giOverlayWin) {
-    giMsg(giOverlayWin, "setHidden:", [true]);
+function giRestoreApertureWins() {
+  for (let i = 0; i < giHiddenApertureWins.length; i++) {
+    try { giMsg(giHiddenApertureWins[i], "setAlpha:", [1.0]); } catch (e) {}
   }
-  if (giExpandedContainer) {
-    giMsg(giExpandedContainer, "setAlpha:", [1.0]);
-    giExpandedContainer = null;
-  }
+  giHiddenApertureWins = [];
+}
+
+function giHideGlass() {
+  if (giOverlayWin) giMsg(giOverlayWin, "setHidden:", [true]);
+  giRestoreApertureWins();
+  if (giExpandedContainer) giExpandedContainer = null;
 }
 
 function giHandleIslandLayout(container) {
   if (!giEnabled || !container) {
-    giHideOverlay();
+    giHideGlass();
     return;
   }
   try {
@@ -436,36 +276,38 @@ function giHandleIslandLayout(container) {
     const w = giNum(b[2], 0);
     const h = giNum(b[3], 0);
 
-    // Collapsed pill -> keep native black Dynamic Island, hide overlay
+    // Collapsed pill: the native Dynamic Island as it is, our sheet hidden
     if (w < 200 || h < 70) {
-      if (giExpandedContainer === container || giOverlayWin) {
-        giMsg(container, "setAlpha:", [1.0]);
-        if (giOverlayWin) giMsg(giOverlayWin, "setHidden:", [true]);
-        giExpandedContainer = null;
+      if (giOverlayWin || giHiddenApertureWins.length || giExpandedContainer) {
+        giHideGlass();
       }
       return;
     }
 
-    // Expanded player -> show Liquid Glass concept card right on top
+    // Expanded player: the native view stays at alpha 1.0 and draws the real player
     const frame = giMsg(container, "frame");
     const fx = (frame && frame.length >= 4) ? giNum(frame[0], 11) : 11;
     const fy = (frame && frame.length >= 4) ? giNum(frame[1], 11) : 11;
     const containerWin = giMsg(container, "window");
-    const win = giEnsureOverlay([fx, fy, w, h], containerWin);
+    const win = giEnsureGlass(containerWin, [fx, fy, w, h]);
     if (!win) return;
 
-    // Keep alpha at 0.02 so Apple's black slab is invisible while ALL native buttons stay tappable!
-    giMsg(container, "setAlpha:", [0.02]);
-    const wasHidden = !giExpandedContainer || giExpandedContainer !== container;
-    giExpandedContainer = container;
+    giMsg(container, "setAlpha:", [1.0]);
     giMsg(win, "setHidden:", [false]);
-    if (wasHidden || !giOverlayLogged) {
-      giOverlayLogged = true;
-      giLog("OVERLAY shown frame=[" + Math.round(fx) + "," + Math.round(fy) + "," + Math.round(w) + "," + Math.round(h) + "]" +
-        " level=" + giOverlayLevel(containerWin) +
-        " containerAlpha=" + giNum(giMsg(container, "alpha"), 0.02));
+
+    // One log line per expansion, not per animation frame
+    if (!giExpanding) {
+      giExpanding = true;
+      const winsAll = giAllWindows();
+      let containerIdx = -1;
+      for (let i = 0; i < winsAll.length; i++) {
+        if (containerWin && giMsg(winsAll[i], "isEqual:", [containerWin])) { containerIdx = i; break; }
+      }
+      const hiddenCount = giHideOtherApertureWins(containerWin);
+      giLog("EXPAND wins=" + winsAll.length + " hiddenOther=" + hiddenCount + " containerWin=" + containerIdx);
     }
-    giSyncMediaInfo();
+
+    giExpandedContainer = container;
   } catch (e) {}
 }
 
@@ -556,7 +398,7 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v2.0.1 hooks ready");
+  giLog("v2.0.2 hooks ready");
 }
 
 giInstallHooks();
@@ -565,8 +407,10 @@ onSwitch(function (on) {
   giEnabled = !!on;
   if (giEnabled) {
     giInstallHooks();
+    giExpanding = false;
   } else {
-    giHideOverlay();
+    giExpanding = false;
+    giHideGlass();
   }
   giLog(giEnabled ? "on" : "off");
 });
@@ -575,7 +419,6 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v2.0.1 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
-  " SBMediaController=" + !!giCls("SBMediaController") +
+giLog("v2.0.2 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
   " Container=" + !!giCls("SBSystemApertureContainerView") +
   " Banner=" + !!giCls("NCNotificationShortLookView"));

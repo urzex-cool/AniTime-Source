@@ -67,15 +67,20 @@ function __send(cls, s, a) {
   if (s === 'tag') return 0;
   if (s === 'description') return 'host(' + cls + ') Telegram';
   if (s === 'cornerRadius') return 28;
-  if (s === 'windows') return [host("UIWindow")];
+  if (s === 'windowLevel') return 0;
+  if (s === 'isEqual:') return a && a[0] === host("SBSystemApertureWindow");
+  if (s === 'isHidden') return false;
+  if (s === 'alpha') return 1;
+  if (s === 'windows') return [host("SBSystemApertureWindow"), host("SBSystemApertureWindow"), host("UIWindow")];
   if (s === 'sharedApplication') return host("UIApplication");
   if (s === 'windowScene') return host("UIWindowScene");
+  if (s === 'window') return host("SBSystemApertureWindow");
   return host(s);
 }
 const KNOWN = ["SBSystemApertureContainerView", "_SBSystemApertureContentBorderView", "SAUIElementView",
-  "NCNotificationShortLookView", "SBMediaController", "UIWindow", "UIWindowScene", "UIImage", "UIImageView",
-  "UILabel", "UIFont", "UIImageSymbolConfiguration", "UIBlurEffect", "UIGlassEffect", "UIVisualEffectView",
-  "UIColor", "UIView", "UIApplication"];
+  "NCNotificationShortLookView", "SBMediaController", "UIWindow", "UIWindowScene", "SBSystemApertureWindow",
+  "UIImage", "UIImageView", "UILabel", "UIFont", "UIImageSymbolConfiguration", "UIBlurEffect",
+  "UIGlassEffect", "UIVisualEffectView", "UIColor", "UIView", "UIApplication"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return [host(n)]; }
