@@ -101,7 +101,7 @@ StandPresenter.prototype.invalidate = function () { this.dead = true; return thi
 StandPresenter.prototype.presentationView = function () { if (!this.view) this.view = newPresenterView(this.bid); return this.view; };
 StandPresenter.prototype.call = function (sel) { const f = this[sel]; return typeof f === "function" ? f.apply(this, [].slice.call(arguments, 1)) : null; };
 const SD_LOG = [];
-function sdlog(s) { SD_LOG.push(String(s)); LOGS.push("[sd] " + s); }
+function sdlog(s) { SD_LOG.push(String(s)); }
 function appScene(bid) {
   // the stand-in: a scene for every app that was opened (APPS), made when first asked for
   if (!APPS[bid]) { problems.push("appScene: no app " + bid); return null; }
@@ -170,8 +170,8 @@ function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
-problems.push("after-on: W " + WINDOWS.length + " P " + PRESENTERS.length + " S " + Object.keys(SCENES).join(",") + " D " + Object.keys(DEFAULTS).join(","));
-problems.push("LOG " + LOGS.concat(SD_LOG.map(function (l) { return "[sd] " + l; })).join(" | "));
+problems.unshift("after-on: W " + WINDOWS.length + " P " + PRESENTERS.length + " S " + Object.keys(SCENES).join(",") + " D " + Object.keys(DEFAULTS).join(","));
+problems.splice(1, 0, "LOG " + LOGS.concat(SD_LOG.map(function (l) { return "[sd] " + l; })).join(" | "));
 
 let r = root();
 ok(!!r, "the split window was not created (" + counts() + " log " + SD_LOG.slice(-8).join(" | ") + ")");
@@ -289,6 +289,7 @@ def main():
         except OSError: pass
 
         code = HARNESS.replace("__PREFS__", json.dumps(prefs)) + "\n" + script + "\n" + TESTS
+        # the tweak's log() is the bridge's; the stand-in's sdlog (the harness) keeps its lines in SD_LOG
         tmp = os.path.join(HERE, ".ss_dryrun.js")
         open(tmp, "w", encoding="utf-8").write(code)
         r = subprocess.run([node, tmp], capture_output=True, text=True)
