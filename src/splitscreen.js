@@ -82,6 +82,8 @@ function sdmsg(obj, sel, args) {
 }
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
 function sdalloc(x) { return sdmsg(x, "alloc") || x; }
+function sdwhite(w, a) { return sdmsg(sdcls("UIColor"), "colorWithWhite:alpha:", [w, a]); }
+function sdfont(size) { return sdmsg(sdcls("UIFont"), "systemFontOfSize:", [size]); }
 
 let enabled = false;
 let rootWin = null, container = null, topPane = null, bottomPane = null;
@@ -157,7 +159,7 @@ function metrics() {
 
 // ------------------------------------------------------------------ the saved session
 
-function defaults() { try { return cls("NSUserDefaults").standardUserDefaults(); } catch (e) { return null; } }
+function defaults() { return sdmsg(sdcls("NSUserDefaults"), "standardUserDefaults"); }
 function saveSession() {
   const d = defaults();
   if (!d) return;
@@ -256,25 +258,29 @@ function teardownHost(slot) {
 // ------------------------------------------------------------------ views
 
 function makePane(tag) {
-  const p = cls("UIView").alloc().initWithFrame_([0, 0, 10, 10]);
+  const p = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
   try { p.setTag_(tag); } catch (e) {}
-  try { p.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.12, 0.98)); } catch (e) {}
+  try { p.call("setBackgroundColor:", [sdwhite(0.12, 0.98)]); } catch (e) {}
+  try { p.setBackgroundColor_(sdwhite(0.12, 0.98)); } catch (e) {}
   try { p.layer().setCornerRadius_(28); } catch (e) {}
   try { p.setClipsToBounds_(true); } catch (e) {}
   try { p.setUserInteractionEnabled_(true); } catch (e) {}
   return p;
 }
 function makeLabel(frame, text, size, white, alpha, align) {
-  const l = cls("UILabel").alloc().initWithFrame_(frame);
+  const l = sdmsg(sdalloc(sdcls("UILabel")), "initWithFrame:", [frame]);
   try { l.setText_(text); } catch (e) {}
   try { l.setTextAlignment_(align || 0); } catch (e) {}
-  try { l.setTextColor_(cls("UIColor").call("colorWithWhite:alpha:", white, alpha)); } catch (e) {}
-  try { l.setFont_(cls("UIFont").call("systemFontOfSize:", size)); } catch (e) {}
+  try { l.call("setTextColor:", [sdwhite(white, alpha)]); } catch (e) {}
+  try { l.setTextColor_(sdwhite(white, alpha)); } catch (e) {}
+  try { l.call("setFont:", [sdfont(size)]); } catch (e) {}
+  try { l.setFont_(sdfont(size)); } catch (e) {}
   return l;
 }
 function makeFallback(slot, bid) {
-  const v = cls("UIView").alloc().initWithFrame_([0, 0, 10, 10]);
-  try { v.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.10, 0.96)); } catch (e) {}
+  const v = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
+  try { v.call("setBackgroundColor:", [sdwhite(0.10, 0.96)]); } catch (e) {}
+  try { v.setBackgroundColor_(sdwhite(0.10, 0.96)); } catch (e) {}
   const l = makeLabel([18, 18, 240, 80], nameFor(bid) + "\n" + bid + "\n(no scene yet - open the app once)", 14, 0.62, 0.92, 1);
   try { l.setNumberOfLines_(0); } catch (e) {}
   try { v.addSubview_(l); } catch (e) {}
@@ -318,12 +324,12 @@ function build() {
   destroyWindow();
   const L = metrics();
   try {
-    rootWin = cls("UIWindow").alloc().initWithFrame_([0, 0, L.W, L.H]);
+    rootWin = sdmsg(sdalloc(sdcls("UIWindow")), "initWithFrame:", [[0, 0, L.W, L.H]]);
     if (!rootWin) { sdlog("UIWindow could not be made"); return; }
     try { rootWin.setTag_(SD_WINDOW_TAG); } catch (e) {}
-    try { rootWin.setWindowLevel_(1000); } catch (e) {}
-    try { rootWin.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.03, 0.72)); } catch (e) {}
-    container = cls("UIView").alloc().initWithFrame_([0, 0, L.W, L.H]);
+    try { rootWin.call("setWindowLevel:", [1000]); rootWin.setWindowLevel_(1000); } catch (e) {}
+    try { rootWin.call("setBackgroundColor:", [sdwhite(0.03, 0.72)]); rootWin.setBackgroundColor_(sdwhite(0.03, 0.72)); } catch (e) {}
+    container = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
     try { rootWin.addSubview_(container); } catch (e) {}
     hideEarlierRuns();
 
@@ -333,22 +339,22 @@ function build() {
     try { container.addSubview_(bottomPane); } catch (e) {}
 
     if ((prefSnap || readPrefs()).divider) {
-      divider = cls("UIView").alloc().initWithFrame_([0, 0, L.W, L.gap]);
+      divider = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.gap]]);
       try { divider.setTag_(SD_DIVIDER_TAG); } catch (e) {}
-      try { divider.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.04, 0.94)); } catch (e) {}
+      try { divider.call("setBackgroundColor:", [sdwhite(0.04, 0.94)]); divider.setBackgroundColor_(sdwhite(0.04, 0.94)); } catch (e) {}
       try { divider.setUserInteractionEnabled_(true); } catch (e) {}
-      const g = cls("UIView").alloc().initWithFrame_([(L.W - 44) / 2, Math.max(0, (L.gap - 5) / 2), 44, Math.min(5, L.gap)]);
+      const g = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[(L.W - 44) / 2, Math.max(0, (L.gap - 5) / 2), 44, Math.min(5, L.gap)]]);
       try { g.setTag_(SD_GRABBER_TAG); } catch (e) {}
-      try { g.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.62, 0.90)); } catch (e) {}
+      try { g.call("setBackgroundColor:", [sdwhite(0.62, 0.90)]); g.setBackgroundColor_(sdwhite(0.62, 0.90)); } catch (e) {}
       try { g.setUserInteractionEnabled_(false); } catch (e) {}
       try { g.layer().setCornerRadius_(2.5); } catch (e) {}
       try { divider.addSubview_(g); } catch (e) {}
       try { container.addSubview_(divider); } catch (e) {}
     }
 
-    restoreBtn = cls("UIView").alloc().initWithFrame_([0, 0, 210, 40]);
+    restoreBtn = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 210, 40]]);
     try { restoreBtn.setTag_(SD_RESTORE_TAG); } catch (e) {}
-    try { restoreBtn.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.95, 1)); } catch (e) {}
+    try { restoreBtn.call("setBackgroundColor:", [sdwhite(0.95, 1)]); restoreBtn.setBackgroundColor_(sdwhite(0.95, 1)); } catch (e) {}
     try { restoreBtn.layer().setCornerRadius_(20); } catch (e) {}
     try { restoreBtn.setUserInteractionEnabled_(true); } catch (e) {}
     restoreLabel = makeLabel([0, 0, 210, 40], "Restore second window", 15, 0.08, 1, 1);
@@ -467,8 +473,8 @@ function openMenu() {
   const y = sdclamp(box.divY + box.gap / 2 - h / 2, 40, Math.max(40, L.H - h - 40));
   const x = Math.round((L.W - w) / 2);
   try {
-    menuPanel = cls("UIView").alloc().initWithFrame_([x, y, w, h]);
-    menuPanel.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.10, 0.97));
+    menuPanel = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[x, y, w, h]]);
+    menuPanel.call("setBackgroundColor:", [sdwhite(0.10, 0.97)]);
     menuPanel.layer().setCornerRadius_(16);
     menuPanel.setClipsToBounds_(true);
     menuPanel.setUserInteractionEnabled_(true);
@@ -496,7 +502,7 @@ function doMenuAction(id) {
 function installedApps() {
   const out = [];
   try {
-    const W = cls("LSApplicationWorkspace");
+    const W = sdcls("LSApplicationWorkspace");
     if (W) {
       const ws = W.call("defaultWorkspace");
       if (ws) {
@@ -540,14 +546,14 @@ function openPicker(slot) {
   const rowsH = items.length * SD_ROW_H;
   const clipTop = 44, clipH = panelH - clipTop - 8;
   try {
-    const dim = cls("UIView").alloc().initWithFrame_([0, 0, L.W, L.H]);
+    const dim = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
     dim.setTag_(SD_PICKER_TAG);
-    dim.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.0, 0.55));
+    dim.call("setBackgroundColor:", [sdwhite(0.0, 0.55)]);
     dim.setUserInteractionEnabled_(true);
     container.addSubview_(dim);
 
-    const panel = cls("UIView").alloc().initWithFrame_([panelX, panelY, panelW, panelH]);
-    panel.setBackgroundColor_(cls("UIColor").call("colorWithWhite:alpha:", 0.10, 0.98));
+    const panel = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[panelX, panelY, panelW, panelH]]);
+    panel.call("setBackgroundColor:", [sdwhite(0.10, 0.98)]);
     panel.layer().setCornerRadius_(20);
     panel.setClipsToBounds_(true);
     panel.setUserInteractionEnabled_(true);
@@ -556,11 +562,11 @@ function openPicker(slot) {
     const closeLab = makeLabel([panelW - 84, 8, 68, 34], "Close", 16, 0.60, 1, 2);
     panel.addSubview_(closeLab);
 
-    const clip = cls("UIView").alloc().initWithFrame_([0, clipTop, panelW, clipH]);
+    const clip = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, clipTop, panelW, clipH]]);
     clip.setClipsToBounds_(true);
     clip.setUserInteractionEnabled_(false);
     panel.addSubview_(clip);
-    const list = cls("UIView").alloc().initWithFrame_([0, 0, panelW, rowsH]);
+    const list = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, panelW, rowsH]]);
     clip.addSubview_(list);
     for (let i = 0; i < items.length; i++) {
       let t = items[i].name;

@@ -126,8 +126,7 @@ function wrap(x) {
   w.__w = true;
   return w;
 }
-function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }
-const SD_CLASSES = {
+function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
     sceneWithIdentifier_: (id) => { const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : ""; return bid && APPS[bid] ? wrap(sceneFor(bid)) : null; },
