@@ -198,9 +198,9 @@ function makeHost(slot, bid) {
     const appCtlClass = cls("SBApplicationController");
     if (!appCtlClass) { sdlog("SBApplicationController is not here"); return null; }
     const appCtl = appCtlClass.call("sharedInstance");
-    if (!appCtl) return null;
+    if (!appCtl) { sdlog("SBApplicationController.sharedInstance is null"); return null; }
     let app = null;
-    try { app = appCtl.applicationWithBundleIdentifier_(bid); } catch (e) {}
+    try { app = appCtl.applicationWithBundleIdentifier_(bid); } catch (e) { sdlog(slot + ": applicationWithBundleIdentifier: " + e); }
     if (!app) { sdlog(slot + ": no SBApplication for " + bid); return null; }
     const sm = sceneManager();
     if (!sm) { sdlog("FBSceneManager is not here"); return null; }
@@ -209,7 +209,10 @@ function makeHost(slot, bid) {
     if (!scene) {
       let ids = "";
       try { ids = listOf(sm.scenes()).map(function (s) { return String(s.identifier()); }).join(","); } catch (e) { ids = "?"; }
-      sdlog(slot + ": no FBScene for " + bid + " (open the app once) [scenes: " + ids + "]");
+      // a scene of the app itself (not ours): its identifier does not hold our host's name
+      let own = "";
+      try { own = String(sm.sceneWithIdentifier_(bid)); } catch (e) { own = "?"; }
+      sdlog(slot + ": no FBScene for " + bid + " (open the app once) [scenes: " + ids + "; by id: " + own + "]");
       return null;
     }
     let pm = null;

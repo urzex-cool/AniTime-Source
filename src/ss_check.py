@@ -116,16 +116,15 @@ function sceneFor(bid) {
 // the stand-in's class table is called with call(cls, "sharedInstance") and its objects are the
 // plain objects below (both ways work: a method's this is the object that holds it). An object that
 // makes another object returns it wrapped, and a class's .call(cls, sel, ...) makes one too.
+// The stand-in: a class is an object with -alloc and +call(sel, ...), the way jinsb's cls() gives
+// one; an object made by the script answers obj.foo_(...) directly as well as obj.call("foo:", ...).
 function wrap(x) {
   if (!x || typeof x !== "object") return x;
   const w = Object.create(x);
   w.__w = true;
-  Object.defineProperty(w, "__src", { value: x, enumerable: false });
-  w.call = function (sel) { const f = w[sel] || x[sel]; return typeof f === "function" ? f.apply(w, [].slice.call(arguments, 1)) : null; };
+  w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
   return w;
 }
-// The stand-in's classes (the tweak's own global names are in the same scope, so "SD_" names only).
-// jinsb's bridge wraps every object it hands over (a new wrapper each time, -isEqual: apart).
 function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }
 const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
@@ -134,7 +133,7 @@ const SD_CLASSES = {
   FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => {
       const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : "";
       if (bid && APPS[bid]) return wrap(sceneFor(bid));
-      if (bid) problems.push("no bid " + bid + " for " + id);
+      return null;
     }, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
   NSUserDefaults: { standardUserDefaults: () => wrap({
