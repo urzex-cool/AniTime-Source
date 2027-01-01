@@ -1,5 +1,5 @@
 // ======================================================================
-// GlassIsland v2.0.0 for jinsb (iOS 27.0 - 27.2.x)
+// GlassIsland v2.0.1 for jinsb (iOS 27.0 - 27.2.x)
 // Concept Liquid Glass expanded player overlay:
 //   - When Dynamic Island expands (w >= 200 && h >= 70), fades native
 //     black container to alpha 0.02 (stays 100% touchable!) and shows
@@ -43,6 +43,7 @@ let giPlayImg = null;
 let giLastPlaying = null;
 let giExpandedContainer = null;
 let giUsingNativeGlass = null;
+let giOverlayLogged = false;
 
 const GI_APP_COLORS = {
   "telegram": [0.16, 0.65, 0.96],
@@ -199,24 +200,35 @@ function giNewIconView(frame, symbolName, pointSize, tint) {
   return iv;
 }
 
-function giEnsureOverlay(targetFrame) {
+// The window the island's container lives in: the overlay joins that window's scene, and its level
+// is one above it, so the card lands on top of the expanded player instead of behind it.
+function giOverlayLevel(hostWin) {
+  const base = giNum(giMsg(hostWin, "windowLevel"), 0);
+  return base + 1;
+}
+
+function giEnsureOverlay(targetFrame, hostWin) {
   const x = giNum(targetFrame[0], 11);
   const y = giNum(targetFrame[1], 11);
   const w = Math.max(260, giNum(targetFrame[2], 371));
   const h = Math.max(150, giNum(targetFrame[3], 197));
   const p = giPrefs();
+  const level = giOverlayLevel(hostWin);
 
   if (!giOverlayWin) {
     const wCls = giCls("UIWindow");
     if (!wCls) return null;
 
-    // Attach to main SpringBoard windowScene if available
+    // The scene of the window the island is in, else the first window of the app
     let scene = null;
     try {
-      const app = giMsg(giCls("UIApplication"), "sharedApplication");
-      const wins = app ? giMsg(app, "windows") : null;
-      if (Array.isArray(wins) && wins.length > 0) {
-        scene = giMsg(wins[0], "windowScene");
+      if (hostWin) scene = giMsg(hostWin, "windowScene");
+      if (!scene) {
+        const app = giMsg(giCls("UIApplication"), "sharedApplication");
+        const wins = app ? giMsg(app, "windows") : null;
+        if (Array.isArray(wins) && wins.length > 0) {
+          scene = giMsg(wins[0], "windowScene");
+        }
       }
     } catch (e) {}
 
@@ -227,7 +239,7 @@ function giEnsureOverlay(targetFrame) {
     if (!giOverlayWin) return null;
 
     giMsg(giOverlayWin, "setFrame:", [[x, y, w, h]]);
-    giMsg(giOverlayWin, "setWindowLevel:", [2]);
+    giMsg(giOverlayWin, "setWindowLevel:", [level]);
     giMsg(giOverlayWin, "setBackgroundColor:", [giClear()]);
     giMsg(giOverlayWin, "setOpaque:", [false]);
     giMsg(giOverlayWin, "setUserInteractionEnabled:", [false]);
@@ -367,10 +379,11 @@ function giEnsureOverlay(targetFrame) {
     if (airIcon) giMsg(giCardView, "addSubview:", [airIcon]);
 
     giMsg(giOverlayWin, "addSubview:", [giCardView]);
-    giLog("v2.0.0 glass overlay window ready");
+    giLog("v2.0.1 glass overlay window ready");
   }
 
   giMsg(giOverlayWin, "setFrame:", [[x, y, w, h]]);
+  giMsg(giOverlayWin, "setWindowLevel:", [level]);
   if (giCardView) giMsg(giCardView, "setFrame:", [[0, 0, w, h]]);
   if (giGlassView) {
     giMsg(giGlassView, "setFrame:", [[0, 0, w, h]]);
@@ -382,6 +395,10 @@ function giEnsureOverlay(targetFrame) {
   return giOverlayWin;
 }
 
+// No SBMediaController calls here: on iOS 27.2 that class does not answer -trackTitle, -trackArtist,
+// -trackDuration, -trackElapsedTime or -artwork, and every such message is a "[BRIDGE] has no
+// method" line and a stall. Only the one safe question is asked (isPlaying), and the card keeps
+// the placeholder text it was built with.
 function giSyncMediaInfo() {
   try {
     const mcCls = giCls("SBMediaController");
@@ -389,39 +406,11 @@ function giSyncMediaInfo() {
     const mc = giMsg(mcCls, "sharedInstance");
     if (!mc) return;
 
-    const title = giMsg(mc, "trackTitle") || giMsg(mc, "nowPlayingTitle") || "";
-    const artist = giMsg(mc, "trackArtist") || giMsg(mc, "nowPlayingArtist") || "";
     const playing = !!giMsg(mc, "isPlaying");
-    const dur = giNum(giMsg(mc, "trackDuration"), 0);
-    const elap = giNum(giMsg(mc, "trackElapsedTime"), 0);
-
-    if (giTitleLbl && String(title).length > 0) {
-      giMsg(giTitleLbl, "setText:", [String(title)]);
-    }
-    if (giArtistLbl) {
-      giMsg(giArtistLbl, "setText:", [String(artist || "")]);
-    }
-    if (giElapsedLbl) {
-      giMsg(giElapsedLbl, "setText:", [giFormatTime(elap)]);
-    }
-    if (giRemainLbl) {
-      const rem = dur > elap ? dur - elap : 0;
-      giMsg(giRemainLbl, "setText:", ["-" + giFormatTime(rem)]);
-    }
-    if (giTrackFill) {
-      const ratio = dur > 0 ? giClamp(elap / dur, 0.02, 1.0) : 0.0;
-      giMsg(giTrackFill, "setFrame:", [[0, 0, Math.round(giTrackW * ratio), 6]]);
-    }
     if (giPlayImg && giLastPlaying !== playing) {
       giLastPlaying = playing;
       const sym = giSymbol(playing ? "pause.fill" : "play.fill", 28);
       if (sym) giMsg(giPlayImg, "setImage:", [sym]);
-    }
-    if (giArtView) {
-      const art = giMsg(mc, "artwork");
-      if (art) {
-        giMsg(giArtView, "setImage:", [art]);
-      }
     }
   } catch (e) {}
 }
@@ -461,13 +450,21 @@ function giHandleIslandLayout(container) {
     const frame = giMsg(container, "frame");
     const fx = (frame && frame.length >= 4) ? giNum(frame[0], 11) : 11;
     const fy = (frame && frame.length >= 4) ? giNum(frame[1], 11) : 11;
-    const win = giEnsureOverlay([fx, fy, w, h]);
+    const containerWin = giMsg(container, "window");
+    const win = giEnsureOverlay([fx, fy, w, h], containerWin);
     if (!win) return;
 
-    giExpandedContainer = container;
     // Keep alpha at 0.02 so Apple's black slab is invisible while ALL native buttons stay tappable!
     giMsg(container, "setAlpha:", [0.02]);
+    const wasHidden = !giExpandedContainer || giExpandedContainer !== container;
+    giExpandedContainer = container;
     giMsg(win, "setHidden:", [false]);
+    if (wasHidden || !giOverlayLogged) {
+      giOverlayLogged = true;
+      giLog("OVERLAY shown frame=[" + Math.round(fx) + "," + Math.round(fy) + "," + Math.round(w) + "," + Math.round(h) + "]" +
+        " level=" + giOverlayLevel(containerWin) +
+        " containerAlpha=" + giNum(giMsg(container, "alpha"), 0.02));
+    }
     giSyncMediaInfo();
   } catch (e) {}
 }
@@ -559,7 +556,7 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v2.0.0 hooks ready");
+  giLog("v2.0.1 hooks ready");
 }
 
 giInstallHooks();
@@ -578,7 +575,7 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v2.0.0 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
+giLog("v2.0.1 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
   " SBMediaController=" + !!giCls("SBMediaController") +
   " Container=" + !!giCls("SBSystemApertureContainerView") +
   " Banner=" + !!giCls("NCNotificationShortLookView"));
