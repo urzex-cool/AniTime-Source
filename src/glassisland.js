@@ -1,5 +1,5 @@
 // ======================================================================
-// GlassIsland v1.2.4 for jinsb (iOS 27.0 - 27.2.x)
+// GlassIsland v1.2.5 for jinsb (iOS 27.0 - 27.2.x)
 // Fixes from live v1.2.2 log & screenshots:
 //   - Confirmed UIGlassEffect=true on iOS 27.2
 //   - Confirmed _SBSystemAperturePlatterView does not exist; real view is
@@ -136,7 +136,63 @@ function giRemoveGlassBackdrop(view) {
       giMsg(existing, "setHidden:", [true]);
       giMsg(existing, "removeFromSuperview");
     }
+    // The glass may now sit inside one of the direct subviews (INNER[1]): take it out there too,
+    // so a collapsed island leaves no dark blob behind.
+    const subs = giMsg(view, "subviews");
+    if (Array.isArray(subs)) {
+      for (let i = 0; i < subs.length; i++) {
+        const inner = subs[i];
+        if (!inner) continue;
+        const inGlass = giFindGlassView(inner);
+        if (inGlass) {
+          giMsg(inGlass, "setHidden:", [true]);
+          giMsg(inGlass, "removeFromSuperview");
+        }
+      }
+    }
   } catch (e) {}
+}
+
+// Clear every background that paints the expanded island's black fill: the container, the two direct
+// subviews (393x207 and 370x197), and the content border view.
+function giClearIslandBackgrounds(view) {
+  if (!view) return;
+  try {
+    const clear = giClear();
+
+    function clearView(v) {
+      if (!v) return;
+      giMsg(v, "setOpaque:", [false]);
+      giMsg(v, "setBackgroundColor:", [clear]);
+      const l = giMsg(v, "layer");
+      if (l) {
+        giMsg(l, "setBackgroundColor:", [null]);
+        giMsg(l, "setOpaque:", [false]);
+      }
+    }
+
+    clearView(view);
+    const subs = giMsg(view, "subviews");
+    if (Array.isArray(subs)) {
+      for (let i = 0; i < Math.min(subs.length, 2); i++) {
+        if (giNum(giMsg(subs[i], "tag"), 0) === GI_BLUR_TAG) continue;
+        clearView(subs[i]);
+      }
+    }
+    const borders = views("_SBSystemApertureContentBorderView") || [];
+    for (let i = 0; i < borders.length; i++) clearView(borders[i]);
+  } catch (e) {}
+}
+
+// A repeat 0.15 s later, once per expansion: SpringBoard repaints its black fill after the animation.
+let giClearQueued = false;
+let giClearQueuedAt = 0;
+function giScheduleClear(view) {
+  const now = Date.now();
+  if (giClearQueued && now - giClearQueuedAt < 1500) return;
+  giClearQueued = true;
+  giClearQueuedAt = now;
+  after(0.15, function () { if (giEnabled) giClearIslandBackgrounds(view); });
 }
 
 function giDumpLayerOnce(label, view) {
@@ -226,6 +282,15 @@ function giDumpWindows() {
   }
 }
 
+// The description of a view's background color, as the log shows it ("nil" when there is none).
+function giBgDesc(view) {
+  try {
+    return String(giMsg(giMsg(view, "backgroundColor"), "description") || "nil");
+  } catch (e) {
+    return "nil";
+  }
+}
+
 // The direct subviews of the expanded island: which one is opaque or paints a background of its own.
 function giDumpInnerViews(view) {
   try {
@@ -236,12 +301,26 @@ function giDumpInnerViews(view) {
       const sub = subs[i];
       if (!sub) continue;
       const layer = giMsg(sub, "layer");
+      const before = giBgDesc(sub);
       giLog("INNER[" + i + "] " + giClsShort(sub) + " " + giSizeStr(sub) +
         " bg=" + !!giMsg(sub, "backgroundColor") +
         " layerBg=" + !!(layer && giMsg(layer, "backgroundColor")) +
         " hasContents=" + !!(layer && giMsg(layer, "contents")) +
         " hasMask=" + !!(layer && giMsg(layer, "mask")) +
         " sublayers=[" + giSubNames(layer ? giMsg(layer, "sublayers") : null, 6) + "]");
+      // Clear the background right here and show what it was before and after: a black
+      // UIExtendedGrayColorSpace 0 1 that comes back means SpringBoard repainted it.
+      if (i < 2) {
+        giMsg(sub, "setOpaque:", [false]);
+        giMsg(sub, "setBackgroundColor:", [giClear()]);
+        if (layer) {
+          giMsg(layer, "setBackgroundColor:", [null]);
+          giMsg(layer, "setOpaque:", [false]);
+        }
+        giLog("INNER_BG[" + i + "] before=" + before + " after=" + giBgDesc(sub) +
+          " alpha=" + giNum(giMsg(sub, "alpha"), 1) +
+          " hidden=" + !!giMsg(sub, "isHidden"));
+      }
     }
   } catch (e) {}
 }
@@ -396,10 +475,16 @@ function giEnsureGlassBackdrop(view, alpha) {
       giDumpContextOnce(view);
     }
 
-    giMsg(view, "setOpaque:", [false]);
-    giClearInnerOpaqueBackgrounds(view);
+    giClearIslandBackgrounds(view);
+    giScheduleClear(view);
 
-    let blur = giFindGlassView(view);
+    // The glass goes into INNER[1] (370x197) at index 0: under the two filling subviews of the
+    // island the container's glass would be hidden, so it is put inside the one that shows.
+    const subs0 = giMsg(view, "subviews");
+    let host = view;
+    if (Array.isArray(subs0) && subs0.length > 1 && subs0[1]) host = subs0[1];
+
+    let blur = giFindGlassView(view) || giFindGlassView(host);
     if (!blur) {
       const created = giCreateGlassEffect(alpha);
       const veCls = giCls("UIVisualEffectView");
@@ -410,7 +495,7 @@ function giEnsureGlassBackdrop(view, alpha) {
           if (blur) {
             giMsg(blur, "setTag:", [GI_BLUR_TAG]);
             giMsg(blur, "setUserInteractionEnabled:", [false]);
-            giMsg(view, "insertSubview:atIndex:", [blur, 0]);
+            giMsg(host, "insertSubview:atIndex:", [blur, 0]);
           }
         }
       }
@@ -423,7 +508,10 @@ function giEnsureGlassBackdrop(view, alpha) {
     }
 
     if (blur) {
-      giMsg(blur, "setFrame:", [[0, 0, w, h]]);
+      const hb = giMsg(host, "bounds");
+      const hw = (hb && hb.length >= 4) ? giNum(hb[2], w) : w;
+      const hh = (hb && hb.length >= 4) ? giNum(hb[3], h) : h;
+      giMsg(blur, "setFrame:", [[0, 0, hw, hh]]);
       const targetAlpha = giUsingNativeGlass === true
         ? 1.0
         : giClamp(alpha + 0.30, 0.35, 0.72);
@@ -609,7 +697,7 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v1.2.4 hooks ready");
+  giLog("v1.2.5 hooks ready");
 }
 
 giInstallHooks();
@@ -624,7 +712,7 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v1.2.4 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
+giLog("v1.2.5 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
   " Container=" + !!giCls("SBSystemApertureContainerView") +
   " Border=" + !!giCls("_SBSystemApertureContentBorderView") +
   " Banner=" + !!giCls("NCNotificationShortLookView"));
