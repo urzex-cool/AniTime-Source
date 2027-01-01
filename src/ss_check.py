@@ -153,6 +153,7 @@ function ok(cond, what) { if (!cond) FAILS.push(what); }
 function eq(actual, want, what) { if (JSON.stringify(actual) !== JSON.stringify(want)) problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(actual)); }
 function root() { for (const w of WINDOWS) if (w.tag === 1397780001 && !w.hidden) return w; return null; }
 function part(tag) { const r = root(); return r ? r.find(tag) : null; }
+function counts() { return "W " + WINDOWS.length + " roots " + WINDOWS.filter((w) => w.tag === 1397780001).length + " hidden " + WINDOWS.filter((w) => w.tag === 1397780001 && w.hidden).length + " tags " + WINDOWS.map((w) => w.tag).join(","); }
 function mkTouch(phase, x, y, id) { return { phase: () => phase, locationInWindow: () => [x, y], hash: () => id || 7 }; }
 function send(phases) {
   const h = HOOKS["UIWindow sendEvent:"];
@@ -173,10 +174,10 @@ problems.push("counts " + JSON.stringify({ D: Object.keys(DEFAULTS), P: PRESENTE
 problems.push("log " + LOGS.filter((l) => l.indexOf(": host") >= 0 || l.indexOf("no FBScene") >= 0 || l.indexOf("not here") >= 0).slice(0, 4).join(" || "));
 
 let r = root();
-ok(!!r, "the split window was not created");
+ok(!!r, "the split window was not created (" + counts() + " log " + SD_LOG.slice(-8).join(" | ") + ")");
 eq(r ? r.frame : null, [0, 0, 393, 852], "window frame");
 const top = part(1397780002), bottom = part(1397780003), div = part(1397780004);
-ok(!!top && !!bottom && !!div, "panes / divider missing");
+ok(!!top && !!bottom && !!div, "panes / divider missing (" + counts() + ")");
 // H 852 - 54 - 34 - 20 = 744; 50/50 -> 372 each
 eq(top ? top.frame : null, [6, 54, 381, 372], "top pane frame");
 eq(bottom ? bottom.frame : null, [6, 446, 381, 372], "bottom pane frame");
@@ -191,7 +192,7 @@ send([[0, 196, 430], [1, 196, 460], [1, 196, 490]]);
 drainAfter();
 send([[3, 196, 490]]);
 drainAfter();
-let tf = top.frame[3];
+let tf = top ? top.frame[3] : 0;
 ok(tf > 420 && tf < 445, "drag down 60 pt should make the top pane about 432 pt, got " + tf);
 eq(bottom ? bottom.frame : null, [6, 54 + tf + 20, 381, 744 - tf], "bottom follows the dragged top");
 eq(div ? div.frame[1] : null, 54 + tf, "divider follows the drag");
