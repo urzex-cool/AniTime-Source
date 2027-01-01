@@ -156,9 +156,20 @@ function sdclamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 function prefStr(k, d) { const v = pref(k); return (v === null || v === undefined) ? d : String(v); }
 function listOf(x) {
   if (!x) return [];
-  try { if (typeof x.allObjects === "function") x = x.allObjects(); } catch (e) {}
-  if (x && typeof x.length === "number") return x;
-  try { if (typeof x.count === "function" && typeof x.objectAtIndex_ === "function") { const n = Number(x.count()); const out = []; for (let i = 0; i < n; i++) { const o = x.objectAtIndex_(i); if (o) out.push(o); } return out; } } catch (e) {}
+  if (Array.isArray(x)) return x;
+  // an NSSet stays an object: allObjects gives its members, count/objectAtIndex: reads them one by one.
+  // jinsb's proxy answers every name with a function, so a call that is not really there gives a stand-in
+  // object back, not an array - what comes back is taken only when it is array-like.
+  let a = null;
+  try { a = sdmsg(x, "allObjects"); } catch (e) {}
+  if (Array.isArray(a)) return a;
+  if (a && typeof a.count === "number") x = a;
+  const n = Number(sdmsg(x, "length"));
+  if (isFinite(n) && n > 0) {
+    const out = [];
+    for (let i = 0; i < n; i++) { const o = sdmsg(x, "objectAtIndex:", [i]); if (o) out.push(o); }
+    if (out.length) return out;
+  }
   return [];
 }
 // jinsb gives a new JS wrapper for one object every time it crosses the bridge; -isEqual: is
@@ -264,22 +275,36 @@ function appScene(app) {
   return null;
 }
 // Makes a scene the iOS way when the app has none yet: FBApplicationUpdateScenesTransaction, then the
-// scene of the app from -scenes (count/objectAtIndex:) by its identifier (the bundle id).
+// scene of the app from -scenes by its identifier (the bundle id) or its bundleIdentifier.
 function sceneByIdentifier(sm, bid) {
   try {
     const set = sdmsg(sm, "scenes");
     if (!set) return null;
+    const list = listOf(set);
+    if (list.length) {
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (!s) continue;
+        let id = "", sb = "";
+        try { id = String(sdmsg(s, "identifier") || ""); } catch (e) {}
+        try { sb = String(sdmsg(s, "bundleIdentifier") || ""); } catch (e) {}
+        if (id === bid || sb === bid) return s;
+      }
+      return null;
+    }
     let n = 0;
-    let raw = "";
-    try { const c = set.count; raw = typeof c + " " + String(c); n = Number(typeof c === "function" ? c.call(set) : (c !== null && c !== undefined ? c : sdmsg(set, "count"))); } catch (e) { raw = "err " + e; n = 0; }
-    sdlog("holder: count " + n + " countValue " + String(set.countValue) + " c " + raw);
+    try {
+      const c = sdmsg(set, "count");
+      n = Number(c);
+      if (!isFinite(n)) n = 0;
+    } catch (e) { n = 0; }
     for (let i = 0; i < n; i++) {
       const s = sdmsg(set, "objectAtIndex:", [i]);
       if (!s) continue;
-      let id = "";
+      let id = "", sb = "";
       try { id = String(sdmsg(s, "identifier") || ""); } catch (e) {}
-      sdlog("holder[" + i + "] id " + id + " want " + bid);
-      if (id === bid) return s;
+      try { sb = String(sdmsg(s, "bundleIdentifier") || ""); } catch (e) {}
+      if (id === bid || sb === bid) return s;
     }
   } catch (e) { sdlog("sceneByIdentifier: " + e); }
   return null;

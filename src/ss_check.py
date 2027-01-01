@@ -21,6 +21,8 @@ HARNESS = r"""
 const PREFS = __PREFS__;
 const AFTER = [], EVERY = [], LOGS = [], HOOKS = {}, WINDOWS = [], PRESENTERS = [], DEFAULTS = {};
 const APPS = { "com.apple.mobilesafari": 1, "com.apple.mobilenotes": 1, "com.test.other": 1 }, SCENES = {};
+// the apps whose scene -scenes lists: a scene is in the set once the app was opened (appScene made it)
+const LISTED = {};
 var problems = [];
 let SWITCH_FN = null, PREFS_FN = null;
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };
@@ -107,11 +109,13 @@ function appScene(bid) {
   if (!Object.prototype.hasOwnProperty.call(SCENES, bid)) {
     const sc = {
       identifier: () => "scene." + bid,
+      bundleIdentifier: () => bid,
       uiPresentationManager: () => wrap({
         createPresenterWithIdentifier_: (sid) => { const p = wrap(new StandPresenter(sid, bid)); PRESENTERS.push(p); return p; }
       })
     };
     SCENES[bid] = sc;
+    LISTED[bid] = 1;
   }
   const out = SCENES[bid];
   problems.push("appScene(" + bid + ") -> " + (out ? "object" : String(out)));
@@ -126,10 +130,10 @@ function appScene(bid) {
 function wrap(x) { return x; }
 function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; return C; }
 const SD_CLASSES = {
-  SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid, _scene: () => wrap(appScene(bid)) }) : null }) },
+    SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid, _scene: () => wrap(appScene(bid)) }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
-    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; return bid && APPS[bid] ? appScene(bid) : null; },
-    scenes: () => { const arr = Object.keys(SCENES).map((k) => wrap(SCENES[k])); return { countValue: arr.length, count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
+    sceneWithIdentifier_: (id) => { const s = String(id); if (s.indexOf("com.jinsb.splitscreen.host.") !== 0) return APPS[s] ? appScene(s) : null; const known = Object.keys(SCENES).filter((k) => s.slice("com.jinsb.splitscreen.host.".length).endsWith(k)); return known.length ? appScene(known[0]) : null; },
+    scenes: () => { const arr = Object.keys(LISTED).map((k) => wrap(SCENES[k])); return { countValue: arr.length, count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
   }) },
   FBApplicationUpdateScenesTransaction: { transaction: () => wrap({ setApplication_: () => {}, updateSceneWithIdentifier_: (bid) => { appScene(bid); }, begin: () => {}, synchronize: () => {} }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
@@ -227,6 +231,22 @@ setPrefs({ topApp: "com.test.other" });
 const otherTop = part(1397780002);
 ok(!!otherTop && otherTop.subviews.length === 1, "an app with no scene gets a fallback pane");
 ok(otherTop && otherTop.labels().join(" ").indexOf("com.test.other") >= 0, "the fallback names the bundle id");
+
+// an app with a scene that -sceneWithIdentifier: does not know (it is only listed by -scenes): it is found
+// by its identifier or its bundle id in the set, and hosted as a real scene, not a fallback
+APPS["com.test.listed"] = 1;
+SCENES["com.test.listed"] = {
+  identifier: () => "scene.com.test.listed",
+  bundleIdentifier: () => "com.test.listed",
+  uiPresentationManager: () => wrap({
+    createPresenterWithIdentifier_: (sid) => { const p = wrap(new StandPresenter(sid, "com.test.listed")); PRESENTERS.push(p); return p; }
+  })
+};
+LISTED["com.test.listed"] = 1;
+setPrefs({ topApp: "com.test.listed" });
+const listedTop = part(1397780002);
+ok(listedTop && listedTop.subviews.length === 1 && listedTop.subviews[0].bid === "com.test.listed", "-scenes finds the app's scene by its bundle id");
+setPrefs({ topApp: "com.apple.mobilesafari" });
 
 // the picker: hold on the divider, Replace bottom, pick an app from the list
 const div2 = part(1397780004);
