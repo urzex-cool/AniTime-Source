@@ -1,21 +1,21 @@
 {
   "id": "com.urzex.splitscreen",
   "name": "SplitScreen Duo",
-  "version": "2.0.1",
-  "author": "JinsbSplitScreen · port for jinsb",
+  "version": "2.0.2",
+  "author": "JinsbSplitScreen · порт для jinsb",
   "section": "Multitasking",
-  "description": "Vertical split screen of two independent panes for jinsb (iOS 27.0 - 27.2.x), the port of JinsbSplitScreen: two apps hosted by bundle id, each in its own rounded pane over SpringBoard (SBApplicationController + FBSceneManager + UIScenePresentationManager through the script bridge, MilkyWay not needed). Dark grabber divider: drag to resize (22%..78%, snaps to 30/50/70), double tap for 50/50, hold for the menu (Swap, Replace top/bottom, Reset 50 / 50, Collapse top/bottom). Installed-app picker, a pill that gives a collapsed window back, and the session saved in SpringBoard's user defaults.",
+  "description": "Вертикальный сплит-скрин из двух независимых окон для jinsb (iOS 27.0 - 27.2.x), порт пакета JinsbSplitScreen: два приложения по их bundle id, каждое в своём скруглённом окне поверх SpringBoard (SBApplicationController + FBSceneManager + UIScenePresentationManager через мост скрипта, MilkyWay не нужен). Тёмный разделитель с полоской: тяни, чтобы менять размер (22%..78%, магнитная фиксация 30/50/70), двойной тап — 50/50, удержание — меню (поменять местами, заменить верхнее/нижнее, сбросить 50 / 50, свернуть верхнее/нижнее). Выбор приложения из установленных, кнопка возврата свёрнутого окна и сессия, сохранённая в user defaults SpringBoard.",
   "prefs": [
-    { "key": "topApp", "title": "Top window: bundle id of the app", "kind": "text", "default": "com.apple.mobilesafari" },
-    { "key": "bottomApp", "title": "Bottom window: bundle id of the app", "kind": "text", "default": "com.apple.mobilenotes" },
-    { "key": "preset", "title": "Split preset (share of the top window)", "kind": "choice", "options": ["50/50", "30/70", "70/30"], "default": "50/50" },
-    { "key": "gap", "title": "Divider thickness (pt)", "kind": "slider", "default": 20, "min": 2, "max": 40, "step": 2 },
-    { "key": "topInset", "title": "Top inset, Dynamic Island / status bar (pt)", "kind": "slider", "default": 54, "min": 24, "max": 80, "step": 2 },
-    { "key": "bottomInset", "title": "Bottom inset, Home Indicator (pt)", "kind": "slider", "default": 34, "min": 0, "max": 60, "step": 2 },
-    { "key": "collapse", "title": "Collapsed window", "kind": "choice", "options": ["None", "Top window", "Bottom window"], "default": "None" },
-    { "key": "swap", "title": "Swap the two windows (top and bottom)", "kind": "switch", "default": false },
-    { "key": "divider", "title": "Dark grabber divider (drag, double tap, hold for the menu)", "kind": "switch", "default": true },
-    { "key": "resetLayout", "title": "Clear the saved split (change this text to reset)", "kind": "text", "default": "" },
-    { "key": "", "kind": "note", "title": "SplitScreen Duo hosts two apps by their bundle ids in two panes of its own window over SpringBoard (the home screen shows under it); MilkyWay is not used. An app's scene exists once the app has been opened at least once - before that its pane shows a fallback with its name. On the divider: drag up or down to resize, double tap for 50/50, hold for the menu (swap, replace a window with an installed app, collapse a window, reset). Settings changes re-snap at once; the session is kept between resprings; the log tab shows SplitScreen lines." }
+    { "key": "topApp", "title": "Верхнее окно: bundle id приложения", "kind": "text", "default": "com.apple.mobilesafari" },
+    { "key": "bottomApp", "title": "Нижнее окно: bundle id приложения", "kind": "text", "default": "com.apple.mobilenotes" },
+    { "key": "preset", "title": "Пресет разделения (доля верхнего окна)", "kind": "choice", "options": ["50/50", "30/70", "70/30"], "default": "50/50" },
+    { "key": "gap", "title": "Толщина разделителя (pt)", "kind": "slider", "default": 20, "min": 2, "max": 40, "step": 2 },
+    { "key": "topInset", "title": "Верхний отступ, Dynamic Island / строка состояния (pt)", "kind": "slider", "default": 54, "min": 24, "max": 80, "step": 2 },
+    { "key": "bottomInset", "title": "Нижний отступ, Home Indicator (pt)", "kind": "slider", "default": 34, "min": 0, "max": 60, "step": 2 },
+    { "key": "collapse", "title": "Свёрнутое окно", "kind": "choice", "options": ["None", "Top window", "Bottom window"], "default": "None" },
+    { "key": "swap", "title": "Поменять окна местами (верхнее и нижнее)", "kind": "switch", "default": false },
+    { "key": "divider", "title": "Тёмный разделитель с полоской (тянуть, двойной тап, удержание для меню)", "kind": "switch", "default": true },
+    { "key": "resetLayout", "title": "Очистить сохранённое разделение (измени этот текст, чтобы сбросить)", "kind": "text", "default": "" },
+    { "key": "", "kind": "note", "title": "SplitScreen Duo показывает два приложения по их bundle id в двух окнах собственного окна поверх SpringBoard (под ним виден домашний экран); MilkyWay не используется. Сцена приложения существует, если приложение уже хотя бы раз открывали — до этого окно показывает заглушку со своим именем. На разделителе: тянуть вверх или вниз — менять размер, двойной тап — 50/50, удержание — меню (поменять местами, заменить окно приложением из установленных, свернуть окно, сбросить). Настройки применяются сразу; сессия сохраняется между респринг-ами; вкладка логов показывает строки SplitScreen." }
   ]
 }

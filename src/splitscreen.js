@@ -1,13 +1,13 @@
 // ======================================================================
-// SplitScreen Duo for jinsb (iOS 27.0 - 27.2.x) — версия с лёгким управлением
-// максимально близко к концепту (два скруглённых окна + тонкий разделитель).
+// SplitScreen Duo for jinsb (iOS 27.0 - 27.2.x) - the easy-control version,
+// as close to the concept as it gets (two rounded windows + a thin divider).
 //
-// Как пользоваться максимально просто:
-//   • Нажми на пустое окно или на кнопку «+» в углу окна → сразу выберешь приложение.
-//   • Тяни полоску между окнами → меняй размер (магнитная фиксация 30/50/70).
-//   • Двойной тап по полоске → вернуть 50 / 50.
-//   • Нажми «⇄» справа на полоске → мгновенно поменять окна местами.
-//   • Зажми полоску (0.5 с) → меню (поменять местами, заменить, свернуть).
+// How to use it, as simply as possible:
+//   - Tap an empty window or the "+" button in the corner of a window -> pick an app at once.
+//   - Drag the bar between the windows -> change the size (magnetic snap to 30/50/70).
+//   - Double tap the bar -> back to 50 / 50.
+//   - Tap "<->" on the right of the bar -> swap the two windows at once.
+//   - Hold the bar (0.5 s) -> the menu (swap, replace, collapse).
 // ======================================================================
 
 const SD_WINDOW_TAG = 1397780001;
@@ -30,24 +30,24 @@ const SD_DEFAULT_TOP = "com.apple.MobileSMS";
 const SD_DEFAULT_BOTTOM = "ph.telegra.Telegraph";
 
 const SD_DEFAULT_APPS = [
-  ["com.apple.MobileSMS", "Сообщения"],
+  ["com.apple.MobileSMS", "Messages"],
   ["ph.telegra.Telegraph", "Telegram"],
   ["com.apple.mobilesafari", "Safari"],
-  ["com.apple.mobilenotes", "Заметки"],
-  ["com.apple.mobilecal", "Календарь"],
-  ["com.apple.mobilemail", "Почта"],
-  ["com.apple.Maps", "Карты"],
-  ["com.apple.DocumentsApp", "Файлы"],
-  ["com.apple.Preferences", "Настройки"]
+  ["com.apple.mobilenotes", "Notes"],
+  ["com.apple.mobilecal", "Calendar"],
+  ["com.apple.mobilemail", "Mail"],
+  ["com.apple.Maps", "Maps"],
+  ["com.apple.DocumentsApp", "Files"],
+  ["com.apple.Preferences", "Settings"]
 ];
 
 const SD_MENU = [
-  ["swap", "⇄  Поменять местами"],
-  ["rtop", "↑  Заменить верхнее"],
-  ["rbot", "↓  Заменить нижнее"],
-  ["half", "＝  Сбросить 50 / 50"],
-  ["ctop", "▴  Свернуть верхнее"],
-  ["cbot", "▾  Свернуть нижнее"]
+  ["swap", "<->  Swap"],
+  ["rtop", "^  Replace top"],
+  ["rbot", "v  Replace bottom"],
+  ["half", "=  Reset 50 / 50"],
+  ["ctop", "Collapse top"],
+  ["cbot", "Collapse bottom"]
 ];
 
 function sdmsg(obj, sel, args) {
@@ -167,7 +167,7 @@ function snapRatio(v) {
 }
 function nameFor(bid) {
   for (let i = 0; i < SD_DEFAULT_APPS.length; i++) if (SD_DEFAULT_APPS[i][0] === bid) return SD_DEFAULT_APPS[i][1];
-  return bid || "Выбрать";
+  return bid || "Pick an app";
 }
 
 function readPrefs() {
@@ -363,12 +363,12 @@ function makeFallback(slot, bid) {
   const v = sdmk("UIView", [0, 0, 320, 260]);
   sdmsg(v, "setBackgroundColor:", [sdwhite(0.08, 0.98)]);
   const title = makeLabel([20, 60, 280, 30], nameFor(bid), 20, 0.96, 1, 1);
-  const sub = makeLabel([20, 94, 280, 44], "Нажми здесь, чтобы выбрать\nили открой приложение 1 раз", 14, 0.65, 0.95, 1);
+  const sub = makeLabel([20, 94, 280, 44], "Tap here to pick an app\nor open the app once", 14, 0.65, 0.95, 1);
   sdmsg(sub, "setNumberOfLines:", [2]);
   const btn = sdmk("UIView", [70, 152, 180, 40]);
   sdmsg(btn, "setBackgroundColor:", [sdwhite(0.95, 1)]);
   sdmsg(sdmsg(btn, "layer"), "setCornerRadius:", [20]);
-  sdmsg(btn, "addSubview:", [makeLabel([0, 0, 180, 40], "Выбрать приложение", 14, 0.08, 1, 1)]);
+  sdmsg(btn, "addSubview:", [makeLabel([0, 0, 180, 40], "Pick an app", 14, 0.08, 1, 1)]);
   sdmsg(v, "addSubview:", [title]);
   sdmsg(v, "addSubview:", [sub]);
   sdmsg(v, "addSubview:", [btn]);
@@ -439,7 +439,7 @@ function build() {
     sdmsg(container, "addSubview:", [topPane]);
     sdmsg(container, "addSubview:", [bottomPane]);
 
-    // Разделитель с полоской-граббером и кнопкой ⇄ в 1 тап.
+    // The divider with the grabber bar and the "<->" button, one tap away.
     divider = sdmk("UIView", [0, 0, L.W, L.gap]);
     sdmsg(divider, "setTag:", [SD_DIVIDER_TAG]);
     sdmsg(divider, "setBackgroundColor:", [sdwhite(0.0, 0.0)]);
@@ -452,10 +452,10 @@ function build() {
     sdmsg(divider, "addSubview:", [g]);
     sdmsg(container, "addSubview:", [divider]);
 
-    swapBtn = makePillButton("⇄", 14);
+    swapBtn = makePillButton("<->", 14);
     sdmsg(container, "addSubview:", [swapBtn]);
 
-    // Кнопки быстрого выбора приложения для каждого окна (в 1 тап).
+    // The quick app-pick buttons of the two windows (one tap).
     topPickBtn = makePillButton("+", 17);
     bottomPickBtn = makePillButton("+", 17);
     sdmsg(container, "addSubview:", [topPickBtn]);
@@ -465,7 +465,7 @@ function build() {
     sdmsg(restoreBtn, "setTag:", [SD_RESTORE_TAG]);
     sdmsg(restoreBtn, "setBackgroundColor:", [sdwhite(0.95, 1)]);
     sdmsg(sdmsg(restoreBtn, "layer"), "setCornerRadius:", [20]);
-    restoreLabel = makeLabel([0, 0, 220, 40], "Вернуть второе окно", 15, 0.08, 1, 1);
+    restoreLabel = makeLabel([0, 0, 220, 40], "Restore second window", 15, 0.08, 1, 1);
     sdmsg(restoreBtn, "addSubview:", [restoreLabel]);
     sdmsg(container, "addSubview:", [restoreBtn]);
 
@@ -645,8 +645,8 @@ function openPicker(slot) {
   sdmsg(panel, "setBackgroundColor:", [sdwhite(0.11, 0.98)]);
   sdmsg(sdmsg(panel, "layer"), "setCornerRadius:", [24]);
   sdmsg(panel, "setClipsToBounds:", [true]);
-  sdmsg(panel, "addSubview:", [makeLabel([18, 8, panelW - 100, 36], slot === "top" ? "Верхнее окно" : "Нижнее окно", 18, 0.96, 1, 0)]);
-  sdmsg(panel, "addSubview:", [makeLabel([panelW - 88, 8, 70, 36], "Готово", 16, 0.72, 1, 2)]);
+  sdmsg(panel, "addSubview:", [makeLabel([18, 8, panelW - 100, 36], slot === "top" ? "Top window" : "Bottom window", 18, 0.96, 1, 0)]);
+  sdmsg(panel, "addSubview:", [makeLabel([panelW - 88, 8, 70, 36], "Done", 16, 0.72, 1, 2)]);
 
   const clip = sdmk("UIView", [0, clipTop, panelW, clipH]);
   sdmsg(clip, "setClipsToBounds:", [true]);
@@ -655,7 +655,7 @@ function openPicker(slot) {
   sdmsg(clip, "addSubview:", [list]);
   for (let i = 0; i < items.length; i++) {
     let t = items[i].name;
-    if (items[i].bid === other) t += "  (другое окно)";
+    if (items[i].bid === other) t += "  (other window)";
     sdmsg(list, "addSubview:", [makeLabel([18, i * SD_ROW_H, panelW - 36, SD_ROW_H], t, 16, items[i].bid === slots[slot].bid ? 0.55 : 0.94, 1, 0)]);
   }
   sdmsg(container, "addSubview:", [panel]);
@@ -708,7 +708,7 @@ function onTouchBegan(tid, x, y) {
     longPressWatch();
     return;
   }
-  // Тап по fallback-карточке сразу открывает выбор приложения.
+  // A tap on the fallback card opens the app picker at once.
   if (hosts.top && hosts.top.fallback && collapsed !== "top" && y >= 0 && y < box.divY) {
     touch = { kind: "pickTop", id: tid, x: x, y: y }; return;
   }
