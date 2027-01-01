@@ -170,7 +170,7 @@ function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
-problems.push("counts " + JSON.stringify({ W: WINDOWS.length, P: PRESENTERS.length, S: Object.keys(SCENES), D: Object.keys(DEFAULTS) }) + " LOG " + LOGS.filter(function (l) { return l.indexOf("load") >= 0 || l.indexOf("build") >= 0 || l.indexOf("window") >= 0 || l.indexOf("on ") >= 0 || l.indexOf("throw") >= 0; }).slice(0, 12).join(" | "));
+problems.push("LOG " + LOGS.join(" | "));
 
 let r = root();
 ok(!!r, "the split window was not created (" + counts() + " log " + SD_LOG.slice(-8).join(" | ") + ")");
