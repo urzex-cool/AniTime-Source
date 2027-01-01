@@ -262,7 +262,7 @@ def main():
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", pkg.get("id", "")) is not None, "id is a valid jinsb identifier")
     check(pkg.get("id") == "com.urzex.controlcenter27", "id is com.urzex.controlcenter27")
     check(pkg.get("name") == "ControlCenter27", "name is ControlCenter27")
-    check(pkg.get("version") == "1.0.0", "version is 1.0.0")
+    check(pkg.get("version") == "1.1.0", "version is 1.1.0")
     kinds = {"switch", "slider", "text", "choice", "note"}
     keys = set()
     for r in pkg.get("prefs", []):

@@ -31,7 +31,7 @@
 // Open from the gesture, or from the jinsb console: ccmj(1) opens, ccmj(0) closes.
 
 const CC27 = 'ControlCenter27';
-const CC27_VERSION = '1.0.0';
+const CC27_VERSION = '1.1.0';
 const CC27_TAG = 170027100;
 const CC27_TINT_TAG = 170027101;
 const CC27_LONGPRESS = 0.42;                    // Haptic Touch: a hold this long opens the module popup
