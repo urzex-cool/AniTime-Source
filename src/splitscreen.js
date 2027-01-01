@@ -87,6 +87,22 @@ function sdmsg(obj, sel, args) {
   return null;
 }
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
+// Makes a view: the class is asked for alloc(), the object for -initWithFrame:. Each step is tried on the
+// class's (or object's) own method by its plain name first: the bridge answers obj.alloc() and
+// obj.initWithFrame_(f).
+function sdmk(clsName, frame) {
+  const C = sdcls(clsName);
+  if (!C) { sdlog(clsName + " is not here"); return null; }
+  let a = null;
+  try { if (typeof C.alloc === "function") a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc: " + e); }
+  if (a === null || a === undefined) { try { a = sdmsg(C, "alloc"); } catch (e) {} }
+  if (!a) { sdlog(clsName + " alloc is null"); return null; }
+  let o = null;
+  try { if (typeof a.initWithFrame_ === "function") o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
+  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
+  if (!o) sdlog(clsName + " initWithFrame: is null");
+  return o;
+}
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
 function sdwhite(w, a) { return sdmsg(sdcls("UIColor"), "colorWithWhite:alpha:", [w, a]); }
 function sdfont(size) { return sdmsg(sdcls("UIFont"), "systemFontOfSize:", [size]); }
@@ -264,7 +280,7 @@ function teardownHost(slot) {
 // ------------------------------------------------------------------ views
 
 function makePane(tag) {
-  const p = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
+  const p = sdmk("UIView", [0, 0, 10, 10]);
   sdmsg(p, "setTag:", [tag]);
   sdmsg(p, "setBackgroundColor:", [sdwhite(0.12, 0.98)]);
   sdmsg(sdmsg(p, "layer"), "setCornerRadius:", [28]);
@@ -273,7 +289,7 @@ function makePane(tag) {
   return p;
 }
 function makeLabel(frame, text, size, white, alpha, align) {
-  const l = sdmsg(sdalloc(sdcls("UILabel")), "initWithFrame:", [frame]);
+  const l = sdmk("UILabel", frame);
   sdmsg(l, "setText:", [text]);
   sdmsg(l, "setTextAlignment:", [align || 0]);
   sdmsg(l, "setTextColor:", [sdwhite(white, alpha)]);
@@ -281,7 +297,7 @@ function makeLabel(frame, text, size, white, alpha, align) {
   return l;
 }
 function makeFallback(slot, bid) {
-  const v = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
+  const v = sdmk("UIView", [0, 0, 10, 10]);
   sdmsg(v, "setBackgroundColor:", [sdwhite(0.10, 0.96)]);
   const l = makeLabel([18, 18, 240, 80], nameFor(bid) + "\n" + bid + "\n(no scene yet - open the app once)", 14, 0.62, 0.92, 1);
   sdmsg(l, "setNumberOfLines:", [0]);
@@ -326,21 +342,13 @@ function build() {
   destroyWindow();
   const L = metrics();
   try {
-    rootWin = sdmsg(sdalloc(sdcls("UIWindow")), "initWithFrame:", [[0, 0, L.W, L.H]]);
+    rootWin = sdmk("UIWindow", [0, 0, L.W, L.H]);
     if (!rootWin) { sdlog("UIWindow could not be made"); return; }
     sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
     sdmsg(rootWin, "setWindowLevel:", [1000]);
     sdmsg(rootWin, "setBackgroundColor:", [sdwhite(0.03, 0.72)]);
     sdlog("window: tag " + sdmsg(rootWin, "tag") + " subviews " + (rootWin.subviews || []).length + " obj " + (typeof rootWin.initWithFrame_) + "/" + (typeof rootWin.call) + " container " + (typeof container.initWithFrame_));
-    container = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
-    if (!container) {
-      const C = sdcls("UIView");
-      let keys = "";
-      try { keys = Object.keys(C || {}).join(","); } catch (e) { keys = "?"; }
-      const a = sdalloc(C);
-      sdlog("UIView: cls null=" + (!C) + " alloc " + typeof (C && C.alloc) + " alloc-> " + (a === null ? "null" : typeof a) + " keys " + keys + " call " + typeof (C && C.call));
-      if (a) sdlog("alloc: parts " + Object.keys(a).join(",") + " initWithFrame_ " + typeof a.initWithFrame_ + " call " + typeof a.call);
-    }
+    container = sdmk("UIView", [0, 0, L.W, L.H]);
     sdmsg(rootWin, "addSubview:", [container]);
     sdlog("after addSubview: container subviews " + ((container && container.subviews) || []).length + " root " + ((rootWin && rootWin.subviews) || []).length);
     hideEarlierRuns();
@@ -352,11 +360,11 @@ function build() {
     sdlog("after panes: container subviews " + ((container && container.subviews) || []).length);
 
     if ((prefSnap || readPrefs()).divider) {
-      divider = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.gap]]);
+      divider = sdmk("UIView", [0, 0, L.W, L.gap]);
       sdmsg(divider, "setTag:", [SD_DIVIDER_TAG]);
       sdmsg(divider, "setBackgroundColor:", [sdwhite(0.04, 0.94)]);
       sdmsg(divider, "setUserInteractionEnabled:", [true]);
-      const g = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[(L.W - 44) / 2, Math.max(0, (L.gap - 5) / 2), 44, Math.min(5, L.gap)]]);
+      const g = sdmk("UIView", [(L.W - 44) / 2, Math.max(0, (L.gap - 5) / 2), 44, Math.min(5, L.gap)]);
       sdmsg(g, "setTag:", [SD_GRABBER_TAG]);
       sdmsg(g, "setBackgroundColor:", [sdwhite(0.62, 0.90)]);
       sdmsg(g, "setUserInteractionEnabled:", [false]);
@@ -365,7 +373,7 @@ function build() {
       sdmsg(container, "addSubview:", [divider]);
     }
 
-    restoreBtn = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 210, 40]]);
+    restoreBtn = sdmk("UIView", [0, 0, 210, 40]);
     sdmsg(restoreBtn, "setTag:", [SD_RESTORE_TAG]);
     sdmsg(restoreBtn, "setBackgroundColor:", [sdwhite(0.95, 1)]);
     sdmsg(sdmsg(restoreBtn, "layer"), "setCornerRadius:", [20]);
@@ -483,7 +491,7 @@ function openMenu() {
   const y = sdclamp(box.divY + box.gap / 2 - h / 2, 40, Math.max(40, L.H - h - 40));
   const x = Math.round((L.W - w) / 2);
   try {
-    menuPanel = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[x, y, w, h]]);
+    menuPanel = sdmk("UIView", [x, y, w, h]);
     menuPanel.call("setBackgroundColor:", [sdwhite(0.10, 0.97)]);
     menuPanel.layer().setCornerRadius_(16);
     menuPanel.setClipsToBounds_(true);
@@ -556,14 +564,14 @@ function openPicker(slot) {
   const rowsH = items.length * SD_ROW_H;
   const clipTop = 44, clipH = panelH - clipTop - 8;
   try {
-    const dim = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
+    const dim = sdmk("UIView", [0, 0, L.W, L.H]);
     dim.call("setTag:", [SD_PICKER_TAG]);
     dim.setTag_(SD_PICKER_TAG);
     dim.call("setBackgroundColor:", [sdwhite(0.0, 0.55)]);
     dim.setUserInteractionEnabled_(true);
     container.addSubview_(dim);
 
-    const panel = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[panelX, panelY, panelW, panelH]]);
+    const panel = sdmk("UIView", [panelX, panelY, panelW, panelH]);
     panel.call("setBackgroundColor:", [sdwhite(0.10, 0.98)]);
     panel.layer().setCornerRadius_(20);
     panel.setClipsToBounds_(true);
@@ -573,11 +581,11 @@ function openPicker(slot) {
     const closeLab = makeLabel([panelW - 84, 8, 68, 34], "Close", 16, 0.60, 1, 2);
     panel.addSubview_(closeLab);
 
-    const clip = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, clipTop, panelW, clipH]]);
+    const clip = sdmk("UIView", [0, clipTop, panelW, clipH]);
     clip.setClipsToBounds_(true);
     clip.setUserInteractionEnabled_(false);
     panel.addSubview_(clip);
-    const list = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, panelW, rowsH]]);
+    const list = sdmk("UIView", [0, 0, panelW, rowsH]);
     clip.addSubview_(list);
     for (let i = 0; i < items.length; i++) {
       let t = items[i].name;
