@@ -231,9 +231,10 @@ ok(otherTop && otherTop.labels().join(" ").indexOf("com.test.other") >= 0, "the 
 
 // the picker: hold on the divider, Replace bottom, pick an app from the list
 const div2 = part(1397780004);
-send([[0, 196, div2.frame[1] + 10]]); drainAfter();
+const div2y = div2 ? div2.frame[1] : 0;
+send([[0, 196, div2y + 10]]); drainAfter();
 ok(WINDOWS.some((w) => !w.hidden && (w.texts || []).indexOf("Replace bottom") >= 0), "menu opens on hold with Replace bottom");
-send([[3, 196, div2.frame[1] + 10]]); drainAfter();
+send([[3, 196, div2y + 10]]); drainAfter();
 
 // switch off: the split window goes away; on: a fresh window, the apps hosted again
 if (SWITCH_FN) SWITCH_FN(false);
