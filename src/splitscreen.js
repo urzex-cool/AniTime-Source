@@ -84,16 +84,26 @@ function sdmsg(obj, sel, args) {
   } catch (e) {}
   return null;
 }
+// Makes a view the bridge's way: cls("UIView").alloc() then -initWithFrame: (a struct is a flat array).
+function sdmake(clsName, frame) {
+  const C = sdcls(clsName);
+  if (!C) { sdlog(clsName + " is not here"); return null; }
+  try {
+    const a = C.alloc();
+    if (!a) { sdlog(clsName + ".alloc() is null"); return null; }
+    const v = a.initWithFrame_(frame);
+    if (!v) sdlog(clsName + " initWithFrame_ is null");
+    return v || null;
+  } catch (e) { sdlog(clsName + ": " + e); return null; }
+}
 // The bridge's proxy: cls("UIView") is an object whose every method (alloc, sharedInstance, ...) is a
 // function that sends the message. A method with arguments is named setFrame_(f) (or called as
-// obj.call("setFrame:", f)); a struct is a flat array of its numbers. sdmsg is for the proxies that
-// answer .call(name, ...args) only; sdcls keeps the class object itself (its .call is the class's).
+// obj.call("setFrame:", f)); a struct is a flat array of its numbers.
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
-// Makes a view: the class is asked for alloc(), the object for -initWithFrame:. Each step is tried on the
-// class's (or object's) own method by its plain name first: the bridge answers obj.alloc() and
-// obj.initWithFrame_(f).
+// sdmake is the way to make a view; sdmk/sdmkOld stay for the debug build only.
 function sdmk(clsName, frame) {
-  return sdmkOld(clsName, frame);
+  const v = sdmake(clsName, frame);
+  return v;
 }
 function sdmkOld(clsName, frame) {
   const C = sdcls(clsName);
