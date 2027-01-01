@@ -376,8 +376,8 @@ function destroyWindow() {
   teardownHost("top");
   teardownHost("bottom");
   if (rootWin) {
-    try { rootWin.setHidden_(true); } catch (e) {}
-    try { rootWin.removeFromSuperview(); } catch (e) {}
+    sdmsg(rootWin, "setHidden:", [true]);
+    sdmsg(rootWin, "removeFromSuperview");
   }
   rootWin = null; container = null; topPane = null; bottomPane = null; divider = null;
   restoreBtn = null; restoreLabel = null;
@@ -408,19 +408,16 @@ function applyLayout() {
   box = { W: L.W, H: L.H, usable: L.usable, gap: L.gap, divY: df[1] };
   restoreRect = [(L.W - 210) / 2, L.H - L.bottomInset - 54, 210, 40];
 
-  try { topPane.setFrame_(tf); topPane.setHidden_(topCollapsed); } catch (e) {}
-  try { bottomPane.setFrame_(bf); bottomPane.setHidden_(bottomCollapsed); } catch (e) {}
-  if (divider) {
-    try { divider.setFrame_(df); divider.setHidden_(anyCollapsed); } catch (e) {}
-  }
-  if (restoreBtn) {
-    try { restoreBtn.setFrame_(restoreRect); restoreBtn.setHidden_(!anyCollapsed); } catch (e) {}
-  }
+  const setf = function (v, f) { sdmsg(v, "setFrame:", [f]); };
+  if (topPane) { setf(topPane, tf); sdmsg(topPane, "setHidden:", [topCollapsed]); }
+  if (bottomPane) { setf(bottomPane, bf); sdmsg(bottomPane, "setHidden:", [bottomCollapsed]); }
+  if (divider) { setf(divider, df); sdmsg(divider, "setHidden:", [anyCollapsed]); }
+  if (restoreBtn) { setf(restoreBtn, restoreRect); sdmsg(restoreBtn, "setHidden:", [!anyCollapsed]); }
   const fTop = [0, 0, tf[2], tf[3]], fBot = [0, 0, bf[2], bf[3]];
   for (const slot of ["top", "bottom"]) {
     const h = hosts[slot];
     if (!h) continue;
-    try { h.view.setFrame_(slot === "top" ? fTop : fBot); } catch (e) {}
+    sdmsg(h.view, "setFrame:", [slot === "top" ? fTop : fBot]);
   }
   const key = [slots.top.bid, slots.bottom.bid, ratio.toFixed(3), collapsed || "-",
                String(L.gap), String(L.topInset), String(L.bottomInset)].join("|");
