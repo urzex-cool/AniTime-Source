@@ -92,12 +92,14 @@ function __send(st, s, a) {
   if (sel === 'setTouches:') { st.touches = (a[0] || []).map(x => x && x.__st ? x.__st : x); return undefined; }
   if (sel === 'removeFromSuperview') { st.removed = true; return undefined; }
   if (sel === 'addSubview:') { if (a[0] && a[0].__st) st.subs.push(a[0].__st); return undefined; }
+  if (sel === 'bringSubviewToFront:') { return undefined; }
   if (sel === 'setBackgroundColor:') { st.bg = a[0]; return undefined; }
   if (sel === 'setText:') { st.text = String(a[0]); return undefined; }
   if (sel === 'respondsToSelector:') return true;
   if (sel === 'description') return 'host(' + st.cls + ')';
   if (sel === 'sharedInstance' || sel === 'sharedTelephonyManager') return host('SBShared');
   if (sel === 'windows') return WINDOWS.map(w => host('UIWindow'));
+  if (sel === 'rootViewController') return host('CCUIContentModuleContainerViewController');
   if (sel === 'windowScene') return host('UIWindowScene');
   if (sel === 'mainScreen') return host('UIScreen');
   if (sel === 'brightness') return SYSTEM.brightness;
@@ -199,6 +201,12 @@ try {
   for (let pass = 0; pass < 6; pass++) tick(0.5);
   const sendHook = HOOKS.find(h => h[0] === 'UIWindow' && h[1] === 'sendEvent:');
   const mainWin = host('UIWindow');
+  // the stock Control Center opens: its window answers as the CCUIContentModuleContainerViewController one,
+  // so the script finds it by name and places the sheet there; a tick then runs ccOpen()
+  const ccSt = { cls: 'UIWindow', tag: 0, subs: [], frame: [0, 0, 393, 852], hidden: false, text: '', phase: 0, x: 0, y: 0, touches: [] };
+  ccSt.rootViewController = 'CCUIContentModuleContainerViewController';
+  WINDOWS.push(ccSt);
+  for (let pass = 0; pass < 4; pass++) tick(0.5);
   if (sendHook) {
     press(mainWin, sendHook[2], 370, 20, [0, 1]);
     press(mainWin, sendHook[2], 370, 90, [2, 3]);
@@ -206,7 +214,7 @@ try {
     press(mainWin, sendHook[2], 40, 250, [0, 3]);
     for (let pass = 0; pass < 4; pass++) tick(0.5);
   }
-  process.stdout.write(JSON.stringify({ hooks: HOOKS.map(h => h[0] + " -" + h[1]), lines: LINES, wifi: SYSTEM.wifi, windows: WINDOWS.length, timers: TIMERS.length }) + "\n");
+  process.stdout.write(JSON.stringify({ hooks: HOOKS.map(h => h[0] + " -" + h[1]), lines: LINES, wifi: SYSTEM.wifi, windows: WINDOWS.length, subs: ccSt.subs.length, timers: TIMERS.length }) + "\n");
 } catch (e) {
   process.stdout.write(JSON.stringify({ error: String(e), lines: LINES }) + "\n");
 }
@@ -312,7 +320,9 @@ def main():
             check(any(l.startswith("[ControlCenter27]") and "started on" in l for l in lines), "dry run: the start line was logged")
             check(any("hooked UIWindow sendEvent:" in l for l in lines), "dry run: the hook was reported installed")
             check(any(l.startswith("[ControlCenter27]") and "open " in l for l in lines), "dry run: the panel opened")
-            check(res.get("windows", 0) >= 1, "dry run: the panel window was made")
+            check(any(l.startswith("[ControlCenter27]") and "sheet placed in" in l for l in lines), "dry run: the sheet was placed in the Control Center window")
+            check(res.get("windows", 0) >= 1, "dry run: the Control Center window was found")
+            check(res.get("subs", 0) >= 1, "dry run: the sheet became a subview of that window")
             check(res.get("wifi") is False, "dry run: the tap on Wi-Fi reached the system controller")
             errs = [l for l in lines if ("err" in l.lower() or "fail" in l.lower())]
             check(not errs, "dry run: no warnings" + (" (" + " | ".join(errs) + ")" if errs else ""))

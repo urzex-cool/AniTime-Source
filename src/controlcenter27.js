@@ -1,9 +1,10 @@
 // ====================================================================== ControlCenter27 for jinsb
 // iOS 15 Control Center, drawn by the script itself, on iOS 27.0 - 27.2.x.
 //
-// The panel is an ordinary UIView tree inside a UIWindow of our own at a high level, sitting above whatever
-// is on screen (the home screen, an app, or the stock Control Center). It is not a binding to SpringBoard's
-// Control Center: nothing of the stock one is removed or moved, it is simply covered while the panel is up.
+// The panel is an ordinary UIView tree put into the window the stock Control Center lives in (the way
+// ControlCenter18 does it: the window's root view controller is a Control Center one, found by name), on
+// top of the stock modules. It is not a binding to SpringBoard's Control Center: nothing of the stock one
+// is removed or moved, it is simply covered while the panel is up.
 //
 //   blurred sheet     UIVisualEffectView (UIBlurEffect dark) with a tint of the content behind
 //   grid              4 columns, iOS 15 proportions: 1x1 = 102 pt, 2x2 = 224 pt, gaps 20 pt, all scaled
@@ -16,10 +17,10 @@
 //                     hearing, contrast, screen recording, low power, QR
 //   long press        a popup panel for the module (brightness, volume, network, player, toggles)
 //
-// Live system state comes through JCCXSystem: every read and every write goes through cls() and
-// respondsToSelector_ and is guarded, so a hook or API missing on this iOS only logs and the module falls
-// back to its own remembered state. No symbol or selector is made up beyond the public ones and the
-// SpringBoard controllers the other tweaks of this source already talk to.
+// Live system state: every read and every write goes through cls() and respondsToSelector_ and is
+// guarded, so a hook or API missing on this iOS only logs and the module falls back to its own
+// remembered state. No symbol or selector is made up beyond the public ones and the SpringBoard
+// controllers the other tweaks of this source already talk to.
 //
 // Touches come in through a hook on -[UIWindow sendEvent:]: only the window this panel lives in is read;
 // the window still gets the event, so nothing else in SpringBoard changes. Everything that outlives a
@@ -483,7 +484,7 @@ function ccRect(def, m) {
 const panel = {
   root: null, content: null, scroll: null, blur: null, tint: null,
   tiles: [], sliders: {}, states: {}, popup: null, touch: null, built: false,
-  window: null, W: 0, H: 0, metrics: null,
+  window: null, hostWindow: null, hostName: '', W: 0, H: 0, metrics: null,
   title: '', artist: '', art: null, playing: false
 };
 let ccGesture = null;
@@ -690,27 +691,40 @@ function ccRefreshMedia() {
 }
 
 // ---------------------------------------------------------------- building the sheet
-function ccBuildWindow() {
-  const wCls = C('UIWindow');
-  if (!wCls) { cc27Log('no UIWindow'); return null; }
-  let win = null;
-  const app = C('UIApplication') && C('UIApplication').sharedApplication();
-  const existing = app ? app.windows() : null;
-  const first = existing && existing.length ? existing[0] : null;
-  const scene = first ? cc27Send(first, 'windowScene', []) : null;
+// The sheet is put into the window the stock Control Center lives in, the way ControlCenter18 does it: a
+// UIWindow of our own at a level of its own was never brought on screen by iOS 27 (no root view controller,
+// no makeKeyAndVisible), and the panel stayed invisible behind the stock one.
+const CC27_WINDOW_NAMES = /ControlCenter|CCUI|Overlay|CoverSheet/i;
+function ccFindControlCenterWindow() {
   try {
-    if (scene && cc27Responds(wCls.alloc(), 'initWithWindowScene:')) win = wCls.alloc().initWithWindowScene_(scene);
-  } catch (e) { win = null; }
-  if (!win) win = wCls.alloc().initWithFrame_([0, 0, 1, 1]);
-  if (!win) { cc27Log('no window'); return null; }
-  cc27Send(win, 'setTag:', [CC27_TAG]);
-  cc27Send(win, 'setWindowLevel:', [10000003]);      // above the status bar, the aperture and any app
-  cc27Send(win, 'setBackgroundColor:', [ccClear()]);
-  cc27Send(win, 'setOpaque:', [false]);
-  cc27Send(win, 'setUserInteractionEnabled:', [true]);
-  cc27Send(win, 'setHidden:', [true]);
-  panel.window = win;
-  return win;
+    const app = C('UIApplication') && C('UIApplication').sharedApplication();
+    const wins = app ? app.windows() : null;
+    if (wins && wins.length) {
+      for (let i = 0; i < wins.length; i++) {
+        const w = wins[i];
+        if (!w) continue;
+        let hidden = false;
+        try { hidden = !!w.isHidden(); } catch (e) {}
+        if (hidden) continue;
+        let vc = null, wn = '';
+        try { vc = w.rootViewController(); } catch (e) {}
+        try { wn = String(w); } catch (e) {}
+        const vn = vc ? String(vc) : '';
+        if (CC27_WINDOW_NAMES.test(vn + ' ' + wn)) { panel.hostName = vn + ' / ' + wn; return w; }
+      }
+    }
+  } catch (e) { cc27Warn('windows: ' + e); }
+  // fallback: a stock Control Center module view tells its window
+  try {
+    const mods = views('CCUIButtonModuleView') || [];
+    for (let i = 0; i < mods.length; i++) {
+      try {
+        const w = mods[i].window();
+        if (w && !w.isHidden()) { panel.hostName = 'module view window'; return w; }
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return null;
 }
 function ccSizeOf() {
   let W = cc27Num(typeof device !== 'undefined' ? device.width : 393, 393);
@@ -726,8 +740,6 @@ function ccBuild() {
   if (panel.building) return;
   panel.building = true;
   try {
-    const win = ccBuildWindow();
-    if (!win) return;
     const b = ccSizeOf();
     panel.W = b[0]; panel.H = b[1];
     const m = ccMetrics(panel.W, panel.H);
@@ -735,8 +747,8 @@ function ccBuild() {
 
     const root = ccView([0, 0, panel.W, panel.H], ccBlack(0.08));
     cc27Send(root, 'setTag:', [CC27_TAG + 1]);
+    root.setHidden_(true);
     panel.root = root;
-    ccAdd(win, root);
 
     // the blur: a dark material over whatever is behind the window
     if (ccPrefs.blur && C('UIVisualEffectView') && C('UIBlurEffect')) {
@@ -779,8 +791,6 @@ function ccBuild() {
       try { ccBuildTile(def, m); } catch (e) { cc27Warn('tile ' + def.key + ': ' + e); }
     }
     ccRefreshMedia();
-    // an early run's window of ours is swept away first (after a respring it is no longer in the window list)
-    ccHideEarlierRuns();
     panel.built = true;
   } catch (e) {
     cc27Log('build: ' + e);
@@ -788,37 +798,38 @@ function ccBuild() {
     panel.building = false;
   }
 }
-function ccHideEarlierRuns() {
-  try {
-    const ok = hook('UIApplication', 'windows', function (self, orig) {
-      const list = orig();
-      if (!Array.isArray(list)) return list;
-      const out = [];
-      for (let i = 0; i < list.length; i++) {
-        let tag = 0;
-        try { tag = Number(list[i].tag()) || 0; } catch (e) {}
-        if (tag === CC27_TAG && list[i] !== panel.window) {
-          cc27Send(list[i], 'setHidden:', [true]);
-          cc27Send(list[i], 'removeFromSuperview');
-          continue;
-        }
-        out.push(list[i]);
-      }
-      return out;
-    });
-    if (!ok) return;
-  } catch (e) {}
-}
 
 // ---------------------------------------------------------------- opening and closing
+// The sheet lives in the stock Control Center's window: ccOpen() finds that window once, puts the sheet
+// on top of it and shows it. ccClose() hides the sheet; the window stays where it is (the stock one
+// dismisses it because the sheet sits inside it).
+function ccAttach() {
+  if (!panel.root) return false;
+  const win = ccFindControlCenterWindow();
+  if (!win) return false;
+  const b = ccSizeOf();
+  if (b[0] !== panel.W || b[1] !== panel.H) {
+    panel.W = b[0]; panel.H = b[1];
+    panel.metrics = ccMetrics(panel.W, panel.H);
+    cc27Send(panel.root, 'setFrame:', [[0, 0, panel.W, panel.H]]);
+  }
+  if (panel.hostWindow !== win) {
+    try { panel.root.removeFromSuperview(); } catch (e) {}
+    ccAdd(win, panel.root);
+    panel.hostWindow = win;
+    cc27Log('sheet placed in ' + (panel.hostName || 'window'));
+  }
+  let wb = null;
+  try { wb = win.bounds(); } catch (e) {}
+  if (wb && wb[2] > 0) cc27Send(panel.root, 'setFrame:', [[0, 0, wb[2], wb[3]]]);
+  try { win.bringSubviewToFront_(panel.root); } catch (e) {}
+  return true;
+}
 function ccOpen() {
   if (ccState.open || !ccState.enabled) return;
   if (!panel.built) ccBuild();
-  if (!panel.built || !panel.window) return;
-  const b = ccSizeOf();
-  if (b[0] !== panel.W || b[1] !== panel.H) ccRelayout();
-  cc27Send(panel.window, 'setFrame:', [[0, 0, panel.W, panel.H]]);
-  cc27Send(panel.window, 'setHidden:', [false]);
+  if (!panel.built || !panel.root) return;
+  if (!ccAttach()) { cc27Log('open: no Control Center window to place the sheet in'); return; }
   cc27Send(panel.root, 'setHidden:', [false]);
   ccRefreshMedia();
   ccState.open = true;
@@ -830,7 +841,7 @@ function ccClose() {
   ccState.open = false;
   ccDropTouch();
   ccClosePopup();
-  cc27Send(panel.window, 'setHidden:', [true]);
+  cc27Send(panel.root, 'setHidden:', [true]);
   if (panel.scroll) { try { panel.scroll.setContentOffset_([0, 0]); } catch (e) {} }
   cc27Log('closed');
 }
@@ -841,14 +852,11 @@ function ccDropTouch() {
 
 // ---------------------------------------------------------------- a change of screen size or rotation
 function ccRelayout() {
-  if (!panel.built) return;
+  if (!panel.built || !panel.root) return;
   const wasOpen = ccState.open;
   if (wasOpen) ccClose();
-  if (panel.window) {
-    cc27Send(panel.window, 'setHidden:', [true]);
-    cc27Send(panel.window, 'removeFromSuperview');
-    panel.window = null;
-  }
+  try { panel.root.removeFromSuperview(); } catch (e) {}
+  panel.hostWindow = null;
   panel.built = false;
   ccBuild();
   if (wasOpen) ccOpen();
@@ -1105,7 +1113,7 @@ function ccInstallHooks() {
     const ok = hook('UIWindow', 'sendEvent:', function (self, orig, event) {
       orig(event);
       try {
-        if (ccState.open && self === panel.window) ccReadTouches(event);
+        if (ccState.open && panel.hostWindow && self === panel.hostWindow) ccReadTouches(event);
         else if (!ccState.open) ccReadGesture(event);
       } catch (e) { cc27Warn('sendEvent: ' + e); }
     });
@@ -1114,13 +1122,22 @@ function ccInstallHooks() {
 }
 
 function ccStart() {
-  ccBuild();
   ccInstallHooks();
   const timers = [];
   // a one-second refresh of the live states: toggles that the system changes behind our back, the player
   timers.push(every(1, function () {
-    if (!ccState.open || !panel.built) return;
     try {
+      // the stock Control Center opens and closes on its own: follow its window
+      if (!ccState.enabled) return;
+      const win = ccFindControlCenterWindow();
+      if (!win) { if (ccState.open) ccClose(); return; }
+      if (!ccState.open) {
+        if (!panel.built) ccBuild();
+        if (!panel.built) return;
+        ccOpen();
+      } else if (panel.hostWindow !== win) {
+        ccAttach();
+      }
       for (let i = 0; i < panel.tiles.length; i++) {
         const t = panel.tiles[i];
         if (t.kind === 'round' || t.kind === 'toggle') {
@@ -1142,7 +1159,8 @@ function ccStart() {
 
 function ccStop() {
   ccClose();
-  if (panel.window) { cc27Send(panel.window, 'setHidden:', [true]); }
+  try { if (panel.root) panel.root.removeFromSuperview(); } catch (e) {}
+  panel.hostWindow = null;
   ccDropTouch();
   ccClosePopup();
 }

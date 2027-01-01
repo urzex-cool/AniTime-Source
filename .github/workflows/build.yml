@@ -50,9 +50,7 @@ jobs:
           python3 src/cc16_check.py
           python3 src/gi_check.py
           python3 src/sp_check.py
-      - name: ControlCenter27 dry run (not a gate yet)
-        continue-on-error: true
-        run: python3 src/cc27_check.py
+          python3 src/cc27_check.py
       - name: the source is one file (repo.json) and the Pages folder has stable.json
         run: |
           test -s repo.json
