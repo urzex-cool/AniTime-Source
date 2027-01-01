@@ -154,21 +154,25 @@ function sdlog(s) { log("[SplitScreen] " + s); }
 function sdnum(v, d) { const n = Number(v); return isFinite(n) ? n : d; }
 function sdclamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
 function prefStr(k, d) { const v = pref(k); return (v === null || v === undefined) ? d : String(v); }
+// A list from the bridge: an NSArray crosses as a JS array; an NSSet stays an object (allObjects, or
+// count/objectAtIndex:). jinsb's proxy answers every name with a function, so a call it does not really
+// answer gives a stand-in object, not an array - a result is taken only when it is array-like.
 function listOf(x) {
   if (!x) return [];
   if (Array.isArray(x)) return x;
-  // an NSSet stays an object: allObjects gives its members, count/objectAtIndex: reads them one by one.
-  // jinsb's proxy answers every name with a function, so a call that is not really there gives a stand-in
-  // object back, not an array - what comes back is taken only when it is array-like.
   let a = null;
   try { a = sdmsg(x, "allObjects"); } catch (e) {}
   if (Array.isArray(a)) return a;
-  if (a && typeof a.count === "number") x = a;
-  const n = Number(sdmsg(x, "length"));
-  if (isFinite(n) && n > 0) {
-    const out = [];
-    for (let i = 0; i < n; i++) { const o = sdmsg(x, "objectAtIndex:", [i]); if (o) out.push(o); }
-    if (out.length) return out;
+  if (a && (typeof a.count === "number" || typeof a.count === "function")) x = a;
+  let cn = null;
+  try { cn = sdmsg(x, "count"); } catch (e) {}
+  if (typeof cn === "number" || (typeof cn === "string" && cn.trim() !== "" && isFinite(Number(cn)))) {
+    const n = Number(cn);
+    if (isFinite(n) && n > 0) {
+      const out = [];
+      for (let i = 0; i < n; i++) { const o = sdmsg(x, "objectAtIndex:", [i]); if (o) out.push(o); }
+      if (out.length) return out;
+    }
   }
   return [];
 }

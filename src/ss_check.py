@@ -118,7 +118,6 @@ function appScene(bid) {
     LISTED[bid] = 1;
   }
   const out = SCENES[bid];
-  problems.push("appScene(" + bid + ") -> " + (out ? "object" : String(out)));
   return out;
 }
 // jinsb: a class answers .call(sel, ...args) and an object its selector as a method (obj.foo_()), so
@@ -173,8 +172,6 @@ function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
-problems.unshift("after-on: W " + WINDOWS.length + " P " + PRESENTERS.length + " S " + Object.keys(SCENES).join(",") + " D " + Object.keys(DEFAULTS).join(","));
-problems.splice(1, 0, "LOG " + LOGS.concat(SD_LOG.map(function (l) { return "[sd] " + l; })).join(" | "));
 
 let r = root();
 ok(!!r, "the split window was not created (" + counts() + " log " + SD_LOG.slice(-8).join(" | ") + ")");
@@ -214,7 +211,6 @@ drainAfter();
 
 // collapse through the settings, then restore with the pill
 setPrefs({ collapse: "Top window" });
-problems.push("after collapse: " + counts() + " log " + SD_LOG.slice(-8).join(" | "));
 ok(!!top && !!bottom && top.hidden && bottom.frame[3] === 744 + 20, "collapse top: the bottom takes the whole height");
 const pill = part(1397780006);
 ok(!!pill && !pill.hidden, "the restore pill should show while collapsed");
