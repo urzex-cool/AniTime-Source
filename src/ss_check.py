@@ -111,12 +111,14 @@ function sceneFor(bid) {
 }
 // jinsb: a class answers .call(sel, ...args) and an object its selector as a method (obj.foo_()), so
 // the stand-in's class table is called with call(cls, "sharedInstance") and its objects are the
-// plain objects below (both ways work: a method's this is the object that holds it).
+// plain objects below (both ways work: a method's this is the object that holds it). An object that
+// makes another object returns it wrapped, and a class's .call(cls, sel, ...) makes one too.
 function wrap(x) {
   if (!x || typeof x !== "object") return x;
   const w = Object.create(x);
   w.__w = true;
-  w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
+  Object.defineProperty(w, "__src", { value: x, enumerable: false });
+  w.call = function (sel) { const f = w[sel] || x[sel]; return typeof f === "function" ? f.apply(w, [].slice.call(arguments, 1)) : null; };
   return w;
 }
 // The stand-in's classes (the tweak's own global names are in the same scope, so "SD_" names only).
