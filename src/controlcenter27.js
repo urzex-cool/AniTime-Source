@@ -1,4 +1,5 @@
 // ClassicCC15 for jinsb: replaces the iOS Control Center with an iOS 15 layout.
+// (The jinsb package is ControlCenter27, com.urzex.controlcenter27; this is its script.)
 // Modules: Bridge, Sys (adapters), UI, Touch, Widgets, Popup, Grid, CC (lifecycle).
 // Not tested on a device. Every optional system API is probed with respondsToSelector:.
 

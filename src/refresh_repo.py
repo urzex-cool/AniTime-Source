@@ -23,10 +23,10 @@ def main():
     gi['script'] = open(os.path.join(HERE, 'glassisland.js'), encoding='utf-8').read()
     sp = json.load(open(os.path.join(HERE, 'statuspill.json'), encoding='utf-8'))
     sp['script'] = open(os.path.join(HERE, 'statuspill.js'), encoding='utf-8').read()
-    cc15 = json.load(open(os.path.join(HERE, 'classiccc15.json'), encoding='utf-8'))
-    cc15['script'] = open(os.path.join(HERE, 'classiccc15.js'), encoding='utf-8').read()
+    cc15 = json.load(open(os.path.join(HERE, 'controlcenter27.json'), encoding='utf-8'))
+    cc15['script'] = open(os.path.join(HERE, 'controlcenter27.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo, ClassicCC16, GlassIsland, StatusPill, ClassicCC15 for jinsb",
+            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo, ClassicCC16, GlassIsland, StatusPill, ControlCenter27 for jinsb",
             "packages": [dict(pkg, script=script), cc, sb, ca, ss, cc16, gi, sp, cc15]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)

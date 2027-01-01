@@ -1,8 +1,8 @@
 {
-  "id": "com.pups.classiccc15",
-  "name": "ClassicCC15",
-  "version": "1.0.0",
-  "author": "Pups",
+  "id": "com.urzex.controlcenter27",
+  "name": "ControlCenter27",
+  "version": "1.2.0",
+  "author": "Pups · iOS 15 Control Center for jinsb",
   "section": "Control Center",
   "description": "Пункт управления в стиле iOS 15 вместо штатного (iOS 27.0 - 27.2.x). Экспериментальный: не проверен на устройстве. Выключите другие твики Пункта управления.",
   "prefs": [

@@ -25,7 +25,7 @@ INDEX = """<!doctype html>
 <p>Script tweaks for jinsb on iOS 27.0 - 27.2.x: the AniTime lock screen clock, ControlCenter18,
 SnowBoard, CloseAll, SplitScreen Duo (a vertical split of two independent windows), ClassicCC16
 (the iOS 16 look for Control Center), GlassIsland (notifications inside a glass Dynamic Island),
-StatusPill (a status bar battery widget with a VPN badge) and ClassicCC15 (an iOS 15 Control
+StatusPill (a status bar battery widget with a VPN badge) and ControlCenter27 (an iOS 15 Control
 Center instead of the stock one, by Pups).</p>
 <p>In jinsb: <b>Sources</b> tab &rarr; <b>+</b> &rarr; paste this address:</p>
 <pre id="url">%s</pre>
