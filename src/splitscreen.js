@@ -270,8 +270,8 @@ function sceneByIdentifier(sm, bid) {
     const set = sdmsg(sm, "scenes");
     if (!set) return null;
     let n = 0;
-    try { n = Number(sdmsg(set, "count")); } catch (e) { n = 0; }
-    sdlog("holder: set " + typeof set + " count " + n + " obj0 " + typeof sdmsg(set, "objectAtIndex:", [0]) + " obj0b " + typeof set.objectAtIndex_(0));
+    try { const c = set.count; n = Number(typeof c === "function" ? c.call(set) : (c !== null && c !== undefined ? c : sdmsg(set, "count"))); } catch (e) { n = 0; }
+    sdlog("holder: count " + n + " raw " + String(set.countValue));
     for (let i = 0; i < n; i++) {
       const s = sdmsg(set, "objectAtIndex:", [i]);
       if (!s) continue;
