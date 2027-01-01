@@ -333,6 +333,12 @@ function build() {
     sdmsg(rootWin, "setBackgroundColor:", [sdwhite(0.03, 0.72)]);
     sdlog("window: tag " + sdmsg(rootWin, "tag") + " subviews " + (rootWin.subviews || []).length + " obj " + (typeof rootWin.initWithFrame_) + "/" + (typeof rootWin.call) + " container " + (typeof container.initWithFrame_));
     container = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
+    if (!container) {
+      const C = sdcls("UIView");
+      let keys = "";
+      try { keys = Object.keys(C || {}).join(","); } catch (e) { keys = "?"; }
+      sdlog("UIView: cls null=" + (!C) + " alloc " + typeof (C && C.alloc) + " keys " + keys + " methodForSelector " + typeof (C && C.methodForSelector));
+    }
     sdmsg(rootWin, "addSubview:", [container]);
     sdlog("after addSubview: container subviews " + ((container && container.subviews) || []).length + " root " + ((rootWin && rootWin.subviews) || []).length);
     hideEarlierRuns();
