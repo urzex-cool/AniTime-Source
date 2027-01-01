@@ -74,8 +74,8 @@ function sdmsg(obj, sel, args) {
   const a = args || [];
   // the bridge's own names: obj.setFrame_(f) for "setFrame:", obj.addSubview_(v) for "addSubview:", and
   // obj.call("setFrame:", f) as well; a name without ":" is the method's own name (setHidden_, sharedInstance)
-  const key = sel.split(":").filter(function (s) { return s.length > 0; }).join("_") + "_";
-  const order = sel.indexOf(":") < 0 ? [sel, key] : [key, sel];
+  const stem = sel.split(":").filter(function (s) { return s.length > 0; }).join("_");
+  const order = sel.indexOf(":") < 0 ? [sel, stem + "_"] : [stem + "_", sel, stem];
   for (let i = 0; i < order.length; i++) {
     const m = obj[order[i]];
     if (typeof m === "function") { try { return m.apply(obj, a); } catch (e) {} }
@@ -331,7 +331,7 @@ function build() {
     sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
     sdmsg(rootWin, "setWindowLevel:", [1000]);
     sdmsg(rootWin, "setBackgroundColor:", [sdwhite(0.03, 0.72)]);
-    sdlog("window: tag " + sdmsg(rootWin, "tag") + " subviews " + (rootWin.subviews || []).length);
+    sdlog("window: tag " + sdmsg(rootWin, "tag") + " subviews " + (rootWin.subviews || []).length + " obj " + (typeof rootWin.initWithFrame_) + "/" + (typeof rootWin.call) + " container " + (typeof container.initWithFrame_));
     container = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
     sdmsg(rootWin, "addSubview:", [container]);
     sdlog("after addSubview: container subviews " + ((container && container.subviews) || []).length + " root " + ((rootWin && rootWin.subviews) || []).length);
