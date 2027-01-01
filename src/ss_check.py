@@ -200,7 +200,7 @@ eq(div ? div.frame[1] : null, 54 + tf, "divider follows the drag");
 // double tap on the divider: back to 50/50
 const mid = 54 + tf + 10;
 tap(196, mid); tap(196, mid);
-eq(top.frame[3], 372, "double tap resets to 50/50");
+eq(top ? top.frame[3] : -1, 372, "double tap resets to 50/50 (" + counts() + " log " + SD_LOG.slice(-6).join(" | ") + ")");
 
 // hold 0.5 s on the divider: the menu
 send([[0, 196, 436]]);
