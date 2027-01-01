@@ -93,7 +93,7 @@ function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) 
 // class's (or object's) own method by its plain name first: the bridge answers obj.alloc() and
 // obj.initWithFrame_(f).
 function sdmk(clsName, frame) {
-  return null;
+  return sdmkOld(clsName, frame);
 }
 function sdmkOld(clsName, frame) {
   const C = sdcls(clsName);
@@ -366,6 +366,13 @@ function build() {
   const L = metrics();
   try {
     rootWin = sdmk("UIWindow", [0, 0, L.W, L.H]);
+    if (!rootWin) {
+      const CC = sdcls("UIWindow");
+      let ks = ""; try { ks = Object.keys(CC).join(","); } catch (e) {}
+      sdlog("UIWindow class: null=" + (!CC) + " alloc=" + typeof (CC && CC.alloc) + " call=" + typeof (CC && CC.call) + " keys " + ks);
+      let aa = null; try { aa = CC.alloc(); } catch (e) { sdlog("alloc(): " + e); }
+      sdlog("alloc(): " + (aa ? typeof aa : String(aa)) + " keys " + Object.keys(aa || {}).join(","));
+    }
     if (!rootWin) { sdlog("UIWindow could not be made"); return; }
     sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
     sdmsg(rootWin, "setWindowLevel:", [1000]);
