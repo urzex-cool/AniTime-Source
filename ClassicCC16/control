@@ -1,0 +1,9 @@
+Package: com.urzex.classiccc16
+Name: ClassicCC16
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: iOS 16 style rounded-square Control Center with Liquid Glass shader removal and monochrome slider glyphs for iOS 27.0-27.2.x.
+Maintainer: Independent
+Author: Independent
+Section: Tweaks
+Depends: mobilesubstrate | ellekit
