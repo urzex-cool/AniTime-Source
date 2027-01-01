@@ -1,22 +1,25 @@
 // ======================================================================
-// GlassIsland v1.1.0 for jinsb (iOS 27.0 - 27.2.x)
-//   - Translucent frosted glass background on expanded Dynamic Island
-//   - Morphs incoming notification banners directly into the Dynamic Island
-//     (centered pill at y=11, height capped compactly, zero extra UIWindow)
-//   - App-colored contour glow on the island and notification pill
-//   - Preserves native tap, swipe-to-dismiss, and expand/quick-reply
-//   - Zero recursion, hooks load immediately (same pattern as AniTime)
-//   - Plain ASCII only
+// GlassIsland v1.2.1 for jinsb (iOS 27.0 - 27.2.x)
+// Liquid Glass update matching reference player:
+//   - Tries native UIGlassEffect (style 1 clear / style 0 regular) first
+//     for real refractive Liquid Glass distortion and specular rim
+//   - Keeps UIGlassEffect view at alpha 1.0 with subtle dark tintColor
+//   - Falls back cleanly to UIBlurEffect (style 16) if unavailable
+//   - Clears opaque black direct background subview inside the expanded
+//     Dynamic Island so icons and wallpaper show through cleanly
+//   - Keeps notifications morphed into the island with app-colored glow
+//   - Zero deep recursion, hooks install immediately, plain ASCII only
 // ======================================================================
 
 const GI_BLUR_TAG = 170027001;
-const GI_DEFAULT_ALPHA = 0.50;
-const GI_DEFAULT_BORDER = 0.75;
+const GI_DEFAULT_ALPHA = 0.18;
+const GI_DEFAULT_BORDER = 0.65;
 const GI_DEFAULT_GLOW = 0.85;
 
 let giEnabled = true;
 let giHooksInstalled = false;
 let giGlowActive = false;
+let giUsingNativeGlass = null;
 
 const GI_APP_COLORS = {
   "telegram": [0.16, 0.65, 0.96],
@@ -65,6 +68,10 @@ function giWhite(w, a) {
   return giMsg(giCls("UIColor"), "colorWithWhite:alpha:", [w, a]);
 }
 
+function giClear() {
+  return giMsg(giCls("UIColor"), "clearColor");
+}
+
 function giRGB(r, g, b, a) {
   return giMsg(giCls("UIColor"), "colorWithRed:green:blue:alpha:", [r, g, b, a]);
 }
@@ -75,7 +82,7 @@ function giCGColor(uiColor) {
 
 function giPrefs() {
   return {
-    glassAlpha: giClamp(giNum(pref("glassAlpha"), GI_DEFAULT_ALPHA), 0.15, 0.90),
+    glassAlpha: giClamp(giNum(pref("glassAlpha"), GI_DEFAULT_ALPHA), 0.05, 0.75),
     borderWidth: giClamp(giNum(pref("borderWidth"), GI_DEFAULT_BORDER), 0.0, 2.5),
     glowEnabled: pref("glowEnabled") !== false,
     glowStrength: giClamp(giNum(pref("glowStrength"), GI_DEFAULT_GLOW), 0.2, 1.0),
@@ -93,6 +100,67 @@ function giColorForText(text) {
   return [0.65, 0.82, 1.0];
 }
 
+function giClearInnerOpaqueBackgrounds(view) {
+  // Only inspect direct subviews (1 level deep, fast & zero lag)
+  try {
+    const subs = giMsg(view, "subviews");
+    if (!Array.isArray(subs)) return;
+    const clear = giClear();
+    const vb = giMsg(view, "bounds");
+    const vw = (vb && vb.length >= 4) ? giNum(vb[2], 0) : 0;
+    const vh = (vb && vb.length >= 4) ? giNum(vb[3], 0) : 0;
+
+    for (let i = 0; i < subs.length; i++) {
+      const sub = subs[i];
+      if (!sub) continue;
+      if (giNum(giMsg(sub, "tag"), 0) === GI_BLUR_TAG) continue;
+      const sb = giMsg(sub, "bounds");
+      if (!sb || sb.length < 4) continue;
+      const sw = giNum(sb[2], 0);
+      const sh = giNum(sb[3], 0);
+      // Clear large background platters and keep tiny icons/hardware pill untouched
+      if (sw >= vw * 0.85 && sh >= vh * 0.85) {
+        giMsg(sub, "setOpaque:", [false]);
+        giMsg(sub, "setBackgroundColor:", [clear]);
+      }
+    }
+  } catch (e) {}
+}
+
+function giCreateGlassEffect(tintAlpha) {
+  // Try native iOS 26/27 Liquid Glass (UIGlassEffect) first
+  const glassCls = giCls("UIGlassEffect");
+  if (glassCls) {
+    // style 1 = clear (matches translucent reference player), style 0 = regular
+    const eff = giMsg(glassCls, "effectWithStyle:", [1]) ||
+      giMsg(glassCls, "effectWithStyle:", [0]);
+    if (eff) {
+      giMsg(eff, "setTintColor:", [giWhite(0.0, tintAlpha)]);
+      giMsg(eff, "setInteractive:", [false]);
+      if (giUsingNativeGlass !== true) {
+        giUsingNativeGlass = true;
+        giLog("using native UIGlassEffect (Liquid Glass)");
+      }
+      return { effect: eff, nativeGlass: true };
+    }
+  }
+
+  // Graceful fallback to UIBlurEffect (style 16 = systemUltraThinMaterialDark)
+  const blurCls = giCls("UIBlurEffect");
+  if (blurCls) {
+    const eff = giMsg(blurCls, "effectWithStyle:", [16]) ||
+      giMsg(blurCls, "effectWithStyle:", [2]);
+    if (eff) {
+      if (giUsingNativeGlass !== false) {
+        giUsingNativeGlass = false;
+        giLog("UIGlassEffect unavailable, fallback to UIBlurEffect");
+      }
+      return { effect: eff, nativeGlass: false };
+    }
+  }
+  return null;
+}
+
 function giEnsureGlassBackdrop(view, alpha) {
   if (!view) return;
   try {
@@ -101,6 +169,10 @@ function giEnsureGlassBackdrop(view, alpha) {
     const w = giNum(bounds[2], 0);
     const h = giNum(bounds[3], 0);
     if (w < 80 || h < 32) return;
+
+    // Make the container and its direct background platter transparent
+    giMsg(view, "setOpaque:", [false]);
+    giClearInnerOpaqueBackgrounds(view);
 
     let blur = null;
     const subs = giMsg(view, "subviews");
@@ -114,13 +186,12 @@ function giEnsureGlassBackdrop(view, alpha) {
     }
 
     if (!blur) {
-      const effCls = giCls("UIBlurEffect");
+      const created = giCreateGlassEffect(alpha);
       const veCls = giCls("UIVisualEffectView");
-      if (effCls && veCls) {
-        const eff = giMsg(effCls, "effectWithStyle:", [16]) || giMsg(effCls, "effectWithStyle:", [2]);
+      if (created && created.effect && veCls) {
         const alloced = veCls.alloc();
-        if (eff && alloced) {
-          blur = alloced.initWithEffect_(eff);
+        if (alloced) {
+          blur = alloced.initWithEffect_(created.effect);
           if (blur) {
             giMsg(blur, "setTag:", [GI_BLUR_TAG]);
             giMsg(blur, "setUserInteractionEnabled:", [false]);
@@ -128,22 +199,35 @@ function giEnsureGlassBackdrop(view, alpha) {
           }
         }
       }
+    } else if (giUsingNativeGlass === true) {
+      // Refresh tintColor on existing native Liquid Glass effect
+      const curEff = giMsg(blur, "effect");
+      if (curEff) {
+        giMsg(curEff, "setTintColor:", [giWhite(0.0, alpha)]);
+      }
     }
 
     if (blur) {
       giMsg(blur, "setFrame:", [[0, 0, w, h]]);
-      giMsg(blur, "setAlpha:", [Math.min(0.95, alpha + 0.25)]);
+      // Keep native UIGlassEffect at alpha 1.0 for real refraction and rim highlights
+      const targetAlpha = giUsingNativeGlass === true
+        ? 1.0
+        : giClamp(alpha + 0.30, 0.35, 0.72);
+      giMsg(blur, "setAlpha:", [targetAlpha]);
       const bLayer = giMsg(blur, "layer");
       const vLayer = giMsg(view, "layer");
       if (bLayer && vLayer) {
-        const cr = giNum(giMsg(vLayer, "cornerRadius"), 28);
+        const cr = giNum(giMsg(vLayer, "cornerRadius"), 34);
         giMsg(bLayer, "setCornerRadius:", [cr]);
         giMsg(bLayer, "setCornerCurve:", ["continuous"]);
         giMsg(bLayer, "setMasksToBounds:", [true]);
       }
     }
 
-    giMsg(view, "setBackgroundColor:", [giWhite(0.04, alpha)]);
+    // Keep container background clear when native Liquid Glass handles the tint
+    giMsg(view, "setBackgroundColor:", [
+      giUsingNativeGlass === true ? giClear() : giWhite(0.0, alpha)
+    ]);
   } catch (e) {}
 }
 
@@ -176,11 +260,13 @@ function giStyleIslandView(view) {
     if (!bounds || bounds.length < 4) return;
     const w = giNum(bounds[2], 0);
     const h = giNum(bounds[3], 0);
+    // Only glassify expanded/active island states
     if (w < 140 || h < 42) return;
 
     giEnsureGlassBackdrop(view, p.glassAlpha);
     if (!giGlowActive) {
-      giApplyBorder(view, p.borderWidth, giWhite(1.0, 0.22), 0, 0);
+      const rimAlpha = giUsingNativeGlass === true ? 0.18 : 0.28;
+      giApplyBorder(view, p.borderWidth, giWhite(1.0, rimAlpha), 0, 0);
     }
   } catch (e) {}
 }
@@ -201,13 +287,14 @@ function giPulseIslandGlow(rgb) {
     let list = [];
     try { list = views(islandClasses[c]) || []; } catch (e) { continue; }
     for (let i = 0; i < list.length; i++) {
-      giApplyBorder(list[i], Math.max(1.2, p.borderWidth), color, 18, p.glowStrength);
+      giApplyBorder(list[i], Math.max(1.25, p.borderWidth), color, 18, p.glowStrength);
     }
   }
 
   after(3.5, function () {
     giGlowActive = false;
-    const idleColor = giWhite(1.0, 0.22);
+    const rimAlpha = giUsingNativeGlass === true ? 0.18 : 0.28;
+    const idleColor = giWhite(1.0, rimAlpha);
     for (let c = 0; c < islandClasses.length; c++) {
       let list = [];
       try { list = views(islandClasses[c]) || []; } catch (e) { continue; }
@@ -227,14 +314,12 @@ function giMorphBannerIntoIsland(view) {
     const desc = String(giMsg(view, "description") || "");
     const rgb = giColorForText(desc);
 
-    giEnsureGlassBackdrop(view, p.showInIsland ? Math.max(0.76, p.glassAlpha) : p.glassAlpha);
+    giEnsureGlassBackdrop(view, p.showInIsland ? Math.min(0.42, p.glassAlpha + 0.14) : p.glassAlpha);
 
     const frame = giMsg(view, "frame");
     const screenW = giNum(typeof device !== "undefined" ? device.width : 393, 393);
 
     if (p.showInIsland && frame && frame.length >= 4) {
-      // Morph banner into the Dynamic Island footprint at the top of the screen.
-      // Native tap/swipe/expand-to-reply continues to work without any extra UIWindow.
       const islandMargin = 10;
       const targetW = Math.min(giNum(frame[2], screenW - islandMargin * 2), screenW - islandMargin * 2);
       const targetX = Math.round((screenW - targetW) / 2);
@@ -263,7 +348,7 @@ function giMorphBannerIntoIsland(view) {
     giApplyBorder(
       view,
       p.glowEnabled ? 1.25 : p.borderWidth,
-      p.glowEnabled ? accent : giWhite(1.0, 0.22),
+      p.glowEnabled ? accent : giWhite(1.0, 0.24),
       p.glowEnabled ? 14 : 0,
       p.glowStrength * 0.85
     );
@@ -309,10 +394,9 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v1.1.0 hooks ready");
+  giLog("v1.2.1 hooks ready");
 }
 
-// Install immediately on load (same pattern as AniTime)
 giInstallHooks();
 
 onSwitch(function (on) {
@@ -325,7 +409,8 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v1.1.0 loaded: SBSystemApertureContainerView=" + !!giCls("SBSystemApertureContainerView") +
+giLog("v1.2.1 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
+  " SBSystemApertureContainerView=" + !!giCls("SBSystemApertureContainerView") +
   " Platter=" + !!giCls("_SBSystemAperturePlatterView") +
   " SAUIElementView=" + !!giCls("SAUIElementView") +
   " NCNotificationShortLookView=" + !!giCls("NCNotificationShortLookView"));
