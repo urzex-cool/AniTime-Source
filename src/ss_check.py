@@ -49,7 +49,7 @@ function viewClass() {
   SV.prototype.initWithFrame_ = function (f) { this.frame = f.slice(); return this; };
   SV.prototype.setFrame_ = function (f) { this.frame = f.slice(); return this; };
   SV.prototype.setTag_ = function (t) { if (!this.tag) WINDOWS.push(this); this.tag = t; return this; };
-  SV.prototype.initWithFrame_ = function (f) { this.frame = f.slice(); return this; };
+  SV.prototype.initWithFrame_ = function (f) { this.frame = f.slice(); this.bid = this.bid || undefined; return this; };
   SV.prototype.tag = function () { return this.tag; };
 // a jinsb proxy answers the selector directly (obj.setHidden_(true)) and .call("setHidden:", ...)
   SV.prototype.call = function (sel) { const f = this[sel]; return typeof f === "function" ? f.apply(this, [].slice.call(arguments, 1)) : null; };
@@ -102,7 +102,7 @@ class StandPresenter {
   call(sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; }
 }
 const SD_LOG = [];
-function sdlog(s) { SD_LOG.push(String(s)); }
+function sdlog(s) { SD_LOG.push(String(s)); LOGS.push("[sd] " + s); }
 function sceneFor(bid) {
   // the stand-in: a scene for every app that was opened (APPS), made when first asked for
   if (!APPS[bid]) return null;
