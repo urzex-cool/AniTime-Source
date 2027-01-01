@@ -206,7 +206,12 @@ function makeHost(slot, bid) {
     if (!sm) { sdlog("FBSceneManager is not here"); return null; }
     const sceneID = "com.jinsb.splitscreen.host." + slot + "." + bid;
     const scene = sceneFor(sm, bid, sceneID);
-    if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
+    if (!scene) {
+      let ids = "";
+      try { ids = listOf(sm.scenes()).map(function (s) { return String(s.identifier()); }).join(","); } catch (e) { ids = "?"; }
+      sdlog(slot + ": no FBScene for " + bid + " (open the app once) [scenes: " + ids + "]");
+      return null;
+    }
     let pm = null;
     try { pm = scene.uiPresentationManager(); } catch (e) {}
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }
