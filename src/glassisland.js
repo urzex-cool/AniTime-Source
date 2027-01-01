@@ -1,14 +1,13 @@
 // ======================================================================
-// GlassIsland v1.2.1 for jinsb (iOS 27.0 - 27.2.x)
-// Liquid Glass update matching reference player:
-//   - Tries native UIGlassEffect (style 1 clear / style 0 regular) first
-//     for real refractive Liquid Glass distortion and specular rim
-//   - Keeps UIGlassEffect view at alpha 1.0 with subtle dark tintColor
-//   - Falls back cleanly to UIBlurEffect (style 16) if unavailable
-//   - Clears opaque black direct background subview inside the expanded
-//     Dynamic Island so icons and wallpaper show through cleanly
+// GlassIsland v1.2.2 for jinsb (iOS 27.0 - 27.2.x)
+// Fixes from live screenshots:
+//   - Hides/removes added glass view when island collapses so no dark
+//     blob hangs under the compact pill
+//   - Adds a safe ONE-TIME class/layer dump when expanded so jinsb logs
+//     show which exact nested iOS 27.2 view/layer paints the black fill
+//   - Keeps native UIGlassEffect (clear/regular) + UIBlurEffect fallback
 //   - Keeps notifications morphed into the island with app-colored glow
-//   - Zero deep recursion, hooks install immediately, plain ASCII only
+//   - Plain ASCII only, hooks install immediately
 // ======================================================================
 
 const GI_BLUR_TAG = 170027001;
@@ -20,6 +19,7 @@ let giEnabled = true;
 let giHooksInstalled = false;
 let giGlowActive = false;
 let giUsingNativeGlass = null;
+let giDumpedExpanded = false;
 
 const GI_APP_COLORS = {
   "telegram": [0.16, 0.65, 0.96],
@@ -100,38 +100,85 @@ function giColorForText(text) {
   return [0.65, 0.82, 1.0];
 }
 
-function giClearInnerOpaqueBackgrounds(view) {
-  // Only inspect direct subviews (1 level deep, fast & zero lag)
+function giFindGlassView(view) {
+  const subs = giMsg(view, "subviews");
+  if (!Array.isArray(subs)) return null;
+  for (let i = 0; i < subs.length; i++) {
+    if (giNum(giMsg(subs[i], "tag"), 0) === GI_BLUR_TAG) {
+      return subs[i];
+    }
+  }
+  return null;
+}
+
+function giRemoveGlassBackdrop(view) {
   try {
+    const existing = giFindGlassView(view);
+    if (existing) {
+      giMsg(existing, "setHidden:", [true]);
+      giMsg(existing, "removeFromSuperview");
+    }
+  } catch (e) {}
+}
+
+function giDumpTreeOnce(view, depth, maxDepth) {
+  if (!view || depth > maxDepth) return;
+  try {
+    const pad = new Array(depth + 1).join("  ");
+    const desc = String(giMsg(view, "description") || "");
+    const clsPart = desc.split(":")[0].replace("<", "");
+    const b = giMsg(view, "bounds");
+    const sizeStr = (b && b.length >= 4)
+      ? Math.round(giNum(b[2], 0)) + "x" + Math.round(giNum(b[3], 0))
+      : "?";
+    const opq = giMsg(view, "isOpaque");
+    giLog("TREE " + pad + clsPart + " " + sizeStr + " opaque=" + opq);
+
     const subs = giMsg(view, "subviews");
     if (!Array.isArray(subs)) return;
+    const limit = Math.min(subs.length, 8);
+    for (let i = 0; i < limit; i++) {
+      giDumpTreeOnce(subs[i], depth + 1, maxDepth);
+    }
+  } catch (e) {}
+}
+
+function giClearInnerOpaqueBackgrounds(view) {
+  // Clear large opaque background platters up to 2 levels deep (fast, skips tiny icons)
+  try {
     const clear = giClear();
     const vb = giMsg(view, "bounds");
     const vw = (vb && vb.length >= 4) ? giNum(vb[2], 0) : 0;
     const vh = (vb && vb.length >= 4) ? giNum(vb[3], 0) : 0;
 
-    for (let i = 0; i < subs.length; i++) {
-      const sub = subs[i];
-      if (!sub) continue;
-      if (giNum(giMsg(sub, "tag"), 0) === GI_BLUR_TAG) continue;
-      const sb = giMsg(sub, "bounds");
-      if (!sb || sb.length < 4) continue;
-      const sw = giNum(sb[2], 0);
-      const sh = giNum(sb[3], 0);
-      // Clear large background platters and keep tiny icons/hardware pill untouched
-      if (sw >= vw * 0.85 && sh >= vh * 0.85) {
-        giMsg(sub, "setOpaque:", [false]);
-        giMsg(sub, "setBackgroundColor:", [clear]);
+    function clearLevel(parent, depth) {
+      if (depth > 2) return;
+      const subs = giMsg(parent, "subviews");
+      if (!Array.isArray(subs)) return;
+      for (let i = 0; i < subs.length; i++) {
+        const sub = subs[i];
+        if (!sub) continue;
+        if (giNum(giMsg(sub, "tag"), 0) === GI_BLUR_TAG) continue;
+        const sb = giMsg(sub, "bounds");
+        if (!sb || sb.length < 4) continue;
+        const sw = giNum(sb[2], 0);
+        const sh = giNum(sb[3], 0);
+        if (sw >= vw * 0.85 && sh >= vh * 0.85) {
+          giMsg(sub, "setOpaque:", [false]);
+          giMsg(sub, "setBackgroundColor:", [clear]);
+          const sl = giMsg(sub, "layer");
+          if (sl) giMsg(sl, "setBackgroundColor:", [null]);
+          clearLevel(sub, depth + 1);
+        }
       }
     }
+    clearLevel(view, 1);
   } catch (e) {}
 }
 
 function giCreateGlassEffect(tintAlpha) {
-  // Try native iOS 26/27 Liquid Glass (UIGlassEffect) first
   const glassCls = giCls("UIGlassEffect");
   if (glassCls) {
-    // style 1 = clear (matches translucent reference player), style 0 = regular
     const eff = giMsg(glassCls, "effectWithStyle:", [1]) ||
       giMsg(glassCls, "effectWithStyle:", [0]);
     if (eff) {
@@ -145,7 +192,6 @@ function giCreateGlassEffect(tintAlpha) {
     }
   }
 
-  // Graceful fallback to UIBlurEffect (style 16 = systemUltraThinMaterialDark)
   const blurCls = giCls("UIBlurEffect");
   if (blurCls) {
     const eff = giMsg(blurCls, "effectWithStyle:", [16]) ||
@@ -168,23 +214,20 @@ function giEnsureGlassBackdrop(view, alpha) {
     if (!bounds || bounds.length < 4) return;
     const w = giNum(bounds[2], 0);
     const h = giNum(bounds[3], 0);
-    if (w < 80 || h < 32) return;
+    if (w < 140 || h < 70) {
+      giRemoveGlassBackdrop(view);
+      return;
+    }
 
-    // Make the container and its direct background platter transparent
+    if (!giDumpedExpanded && w >= 280 && h >= 120) {
+      giDumpedExpanded = true;
+      giDumpTreeOnce(view, 0, 3);
+    }
+
     giMsg(view, "setOpaque:", [false]);
     giClearInnerOpaqueBackgrounds(view);
 
-    let blur = null;
-    const subs = giMsg(view, "subviews");
-    if (Array.isArray(subs)) {
-      for (let i = 0; i < subs.length; i++) {
-        if (giNum(giMsg(subs[i], "tag"), 0) === GI_BLUR_TAG) {
-          blur = subs[i];
-          break;
-        }
-      }
-    }
-
+    let blur = giFindGlassView(view);
     if (!blur) {
       const created = giCreateGlassEffect(alpha);
       const veCls = giCls("UIVisualEffectView");
@@ -199,17 +242,16 @@ function giEnsureGlassBackdrop(view, alpha) {
           }
         }
       }
-    } else if (giUsingNativeGlass === true) {
-      // Refresh tintColor on existing native Liquid Glass effect
-      const curEff = giMsg(blur, "effect");
-      if (curEff) {
-        giMsg(curEff, "setTintColor:", [giWhite(0.0, alpha)]);
+    } else {
+      giMsg(blur, "setHidden:", [false]);
+      if (giUsingNativeGlass === true) {
+        const curEff = giMsg(blur, "effect");
+        if (curEff) giMsg(curEff, "setTintColor:", [giWhite(0.0, alpha)]);
       }
     }
 
     if (blur) {
       giMsg(blur, "setFrame:", [[0, 0, w, h]]);
-      // Keep native UIGlassEffect at alpha 1.0 for real refraction and rim highlights
       const targetAlpha = giUsingNativeGlass === true
         ? 1.0
         : giClamp(alpha + 0.30, 0.35, 0.72);
@@ -224,7 +266,10 @@ function giEnsureGlassBackdrop(view, alpha) {
       }
     }
 
-    // Keep container background clear when native Liquid Glass handles the tint
+    const vLayer = giMsg(view, "layer");
+    if (vLayer && giUsingNativeGlass === true) {
+      giMsg(vLayer, "setBackgroundColor:", [null]);
+    }
     giMsg(view, "setBackgroundColor:", [
       giUsingNativeGlass === true ? giClear() : giWhite(0.0, alpha)
     ]);
@@ -260,8 +305,14 @@ function giStyleIslandView(view) {
     if (!bounds || bounds.length < 4) return;
     const w = giNum(bounds[2], 0);
     const h = giNum(bounds[3], 0);
-    // Only glassify expanded/active island states
-    if (w < 140 || h < 42) return;
+    // Remove glass cleanly whenever the island collapses back to compact pill
+    if (w < 200 || h < 70) {
+      giRemoveGlassBackdrop(view);
+      if (!giGlowActive) {
+        giApplyBorder(view, 0, giClear(), 0, 0);
+      }
+      return;
+    }
 
     giEnsureGlassBackdrop(view, p.glassAlpha);
     if (!giGlowActive) {
@@ -394,7 +445,7 @@ function giInstallHooks() {
     giMorphBannerIntoIsland(self);
   });
 
-  giLog("v1.2.1 hooks ready");
+  giLog("v1.2.2 hooks ready");
 }
 
 giInstallHooks();
@@ -409,7 +460,7 @@ onPrefs(function () {
   giLog("prefs updated");
 });
 
-giLog("v1.2.1 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
+giLog("v1.2.2 loaded: UIGlassEffect=" + !!giCls("UIGlassEffect") +
   " SBSystemApertureContainerView=" + !!giCls("SBSystemApertureContainerView") +
   " Platter=" + !!giCls("_SBSystemAperturePlatterView") +
   " SAUIElementView=" + !!giCls("SAUIElementView") +
