@@ -1,7 +1,7 @@
 {
   "id": "com.urzex.splitscreen",
   "name": "SplitScreen Duo",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "JinsbSplitScreen · port for jinsb",
   "section": "Multitasking",
   "description": "Vertical split screen of two independent panes for jinsb (iOS 27.0 - 27.2.x), the port of JinsbSplitScreen: two apps hosted by bundle id, each in its own rounded pane over SpringBoard (SBApplicationController + FBSceneManager + UIScenePresentationManager through the script bridge, MilkyWay not needed). Dark grabber divider: drag to resize (22%..78%, snaps to 30/50/70), double tap for 50/50, hold for the menu (Swap, Replace top/bottom, Reset 50 / 50, Collapse top/bottom). Installed-app picker, a pill that gives a collapsed window back, and the session saved in SpringBoard's user defaults.",
