@@ -98,13 +98,13 @@ function sdmk(clsName, frame) {
   const C = sdcls(clsName);
   if (!C) { sdlog(clsName + " is not here"); return null; }
   let a = null;
-  try { a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc: " + e); }
+  try { a = C.call("alloc"); } catch (e) { sdlog(clsName + ".alloc: " + e); }
+  if (!a) { try { a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc(): " + e); } }
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
   let o = null;
-  try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
-  sdlog(clsName + " initWithFrame_ -> " + (o ? (typeof o) : String(o)) + " (a type " + typeof a + ", keys " + Object.keys(a).join(",") + ")");
-  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
-  if (!o) sdlog(clsName + " initWithFrame: is null");
+  try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
+  if (!o) { try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); } }
+  if (!o) sdlog(clsName + " initWithFrame: is null (alloc " + (typeof a) + ", keys " + Object.keys(a || {}).join(",") + ")");
   return o;
 }
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
