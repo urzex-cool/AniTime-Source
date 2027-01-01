@@ -105,26 +105,26 @@ function sdmk(clsName, frame) {
   let o = null;
   try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
   if (!o) { try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); } }
+  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
   if (!o || typeof o !== "object") { sdlog(clsName + " initWithFrame: gave " + (o ? typeof o : String(o)) + " (alloc " + typeof a + ")"); o = null; }
   return o;
 }
-// A message to an object the tweak made: the bridge proxy answers obj.setHidden_(v) (and .call); a
-// class's own method is named without the underscore (obj.alloc is Function.prototype.call on a plain
-// object, so a class is asked with .call("alloc")).
+// A message to an object the tweak made: the bridge proxy answers obj.setHidden_(v) and .call(...);
+// a class is asked with .call("alloc"), because obj.alloc on a plain object is Function.prototype.call.
 function sdsend(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
   const under = sel.split(":").filter(function (s) { return s.length > 0; }).join("_") + "_";
-  if (sel.indexOf(":") >= 0 || sel.indexOf("_") < 0) {
+  if (sel.indexOf(":") >= 0) {
     const f = obj[under];
     if (typeof f === "function") { try { return f.apply(obj, a); } catch (e) {} }
   }
-  const f2 = obj[sel];
-  if (typeof f2 === "function" && f2 !== Function.prototype.call) { try { return f2.apply(obj, a); } catch (e) {} }
   try {
     const c = obj.call;
-    if (typeof c === "function") return c.apply(obj, [sel].concat(a));
+    if (typeof c === "function") { const r = c.apply(obj, [sel].concat(a)); if (r !== undefined && r !== null) return r; }
   } catch (e) {}
+  const f2 = obj[sel];
+  if (typeof f2 === "function" && f2 !== Function.prototype.call) { try { return f2.apply(obj, a); } catch (e) {} }
   return null;
 }
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
