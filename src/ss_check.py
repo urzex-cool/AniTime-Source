@@ -168,6 +168,7 @@ function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
+problems.push("after-on: W " + WINDOWS.length + " P " + PRESENTERS.length + " S " + Object.keys(SCENES).join(",") + " D " + Object.keys(DEFAULTS).join(","));
 problems.push("LOG " + LOGS.concat(SD_LOG.map(function (l) { return "[sd] " + l; })).join(" | "));
 
 let r = root();
