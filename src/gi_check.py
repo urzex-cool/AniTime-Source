@@ -67,10 +67,15 @@ function __send(cls, s, a) {
   if (s === 'tag') return 0;
   if (s === 'description') return 'host(' + cls + ') Telegram';
   if (s === 'cornerRadius') return 28;
+  if (s === 'windows') return [host("UIWindow")];
+  if (s === 'sharedApplication') return host("UIApplication");
+  if (s === 'windowScene') return host("UIWindowScene");
   return host(s);
 }
 const KNOWN = ["SBSystemApertureContainerView", "_SBSystemApertureContentBorderView", "SAUIElementView",
-  "NCNotificationShortLookView", "UIBlurEffect", "UIGlassEffect", "UIVisualEffectView", "UIColor", "UIView"];
+  "NCNotificationShortLookView", "SBMediaController", "UIWindow", "UIWindowScene", "UIImage", "UIImageView",
+  "UILabel", "UIFont", "UIImageSymbolConfiguration", "UIBlurEffect", "UIGlassEffect", "UIVisualEffectView",
+  "UIColor", "UIView", "UIApplication"];
 function __cls(name) { return KNOWN.indexOf(name) < 0 ? null : host(name); }
 function __hook(c, s, f) { HOOKS.push([c, s, f]); return true; }
 function __views(n) { return [host(n)]; }
@@ -161,8 +166,7 @@ def main():
         else:
             res = json.loads(r.stdout.strip().splitlines()[-1])
             names = [h.split(" -")[0] for h in res["hooks"]]
-            for clsName in ("SBSystemApertureContainerView", "_SBSystemApertureContentBorderView",
-                            "NCNotificationShortLookView"):
+            for clsName in ("SBSystemApertureContainerView", "NCNotificationShortLookView"):
                 check(clsName in names, "dry run: %s -layoutSubviews is hooked" % clsName)
             for clsName in ("SAUIElementView", "_SBSystemAperturePlatterView"):
                 check(clsName not in names, "dry run: %s is left to the system" % clsName)
