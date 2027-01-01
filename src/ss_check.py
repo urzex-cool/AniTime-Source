@@ -93,14 +93,12 @@ function viewClass() {
 const StandView = viewClass();
 const PresenterView = viewClass();
 function newPresenterView(bid) { const v = new PresenterView(); v.bid = bid; return wrap(v); }
-class StandPresenter {
-  constructor(sid, bid) { this.sid = sid; this.bid = bid; this.active = false; this.dead = false; }
-  activate() { this.active = true; return this; }
-  deactivate() { this.active = false; return this; }
-  invalidate() { this.dead = true; return this; }
-  presentationView() { if (!this.view) this.view = newPresenterView(this.bid); return this.view; }
-  call(sel, ...a) { const f = this[sel]; return typeof f === "function" ? f.apply(this, a) : null; }
-}
+function StandPresenter(sid, bid) { this.sid = sid; this.bid = bid; this.active = false; this.dead = false; }
+StandPresenter.prototype.activate = function () { this.active = true; return this; };
+StandPresenter.prototype.deactivate = function () { this.active = false; return this; };
+StandPresenter.prototype.invalidate = function () { this.dead = true; return this; };
+StandPresenter.prototype.presentationView = function () { if (!this.view) this.view = newPresenterView(this.bid); return this.view; };
+StandPresenter.prototype.call = function (sel) { const f = this[sel]; return typeof f === "function" ? f.apply(this, [].slice.call(arguments, 1)) : null; };
 const SD_LOG = [];
 function sdlog(s) { SD_LOG.push(String(s)); LOGS.push("[sd] " + s); }
 function sceneFor(bid) {
@@ -142,7 +140,6 @@ const SD_CLASSES = {
   UIColor: { call: (sel, a, b) => wrap({ sel: sel, white: a, alpha: b }) },
   UIFont: { call: (sel, size) => wrap({ sel: sel, size: size }) }
 };
-"""
 
 TESTS = r"""
 const problems = [];
