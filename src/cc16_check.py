@@ -160,7 +160,7 @@ def main():
             for clsName in ("CCUIContentModuleContentContainerView", "CCUIRoundButton", "CCUIButtonModuleView",
                             "CCUIContinuousSliderView", "MTMaterialView"):
                 check(clsName in names, "dry run: %s -layoutSubviews is hooked" % clsName)
-            check(any("ClassicCC16 loaded" in l for l in res["lines"]), "dry run: the start line was logged")
+            check(any(l.startswith("[ClassicCC16]") and " loaded:" in l for l in res["lines"]), "dry run: the start line was logged")
             check(any("hooks ready" in l for l in res["lines"]), "dry run: the hooks were reported ready")
             check(any("restyled" in l for l in res["lines"]), "dry run: the restyle pass ran")
             errs = [l for l in res["lines"] if ("err" in l or "fail" in l)]
