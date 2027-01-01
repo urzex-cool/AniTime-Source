@@ -97,9 +97,11 @@ function sdmk(clsName, frame) {
   try { if (typeof C.alloc === "function") a = C.alloc(); } catch (e) { sdlog(clsName + ".alloc: " + e); }
   if (a === null || a === undefined) { try { a = sdmsg(C, "alloc"); } catch (e) {} }
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
-  const has = typeof a["initWithFrame_"];
   let o = null;
-  try { if (has === "function") { o = a["initWithFrame_"](frame); sdlog(clsName + " initWithFrame_ ok " + (o ? "obj" : "null")); } else { sdlog(clsName + " no initWithFrame_ (type " + has + ", keys " + Object.keys(a).join(",") + ")"); } } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
+  try { if (typeof a.initWithFrame_ === "function") { o = a.initWithFrame_(frame); } } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
+  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
+  if (!o) sdlog(clsName + " initWithFrame: is null");
+  return o;
 }
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
 function sdwhite(w, a) { return sdmsg(sdcls("UIColor"), "colorWithWhite:alpha:", [w, a]); }
