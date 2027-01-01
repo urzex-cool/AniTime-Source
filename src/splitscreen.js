@@ -232,7 +232,9 @@ function restoreSession() {
 
 function sceneManager() {
   const c = sdcls("FBSceneManager");
-  return c ? sdmsg(c, "sharedInstance") : null;
+  const v = c ? sdmsg(c, "sharedInstance") : null;
+  sdlog("sceneManager: cls " + (!!c) + " value " + (v ? typeof v : String(v)) + (v ? " proto " + (Object.getPrototypeOf(v) === Object.prototype ? "object" : "other") + " keys " + Object.keys(v).join(",") : ""));
+  return v;
 }
 function sceneFor(sm, bid, sceneID) {
   const s0 = sdmsg(sm, "sceneWithIdentifier:", [sceneID]);
