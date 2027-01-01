@@ -109,21 +109,6 @@ function sceneFor(bid) {
   }
   return wrap(SCENES[bid]);
 }
-const CLASSES = {
-  FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => null, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
-  SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
-  LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
-  NSUserDefaults: { standardUserDefaults: () => wrap({
-    setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
-    objectForKey_: (k) => DEFAULTS[k] === undefined ? null : DEFAULTS[k],
-    removeObjectForKey_: (k) => { delete DEFAULTS[k]; return true; }
-  }) },
-  UIView: { alloc: () => wrap(new StandView()) },
-  UIWindow: { alloc: () => wrap(new StandView()) },
-  UILabel: { alloc: () => wrap(new StandView()) },
-  UIColor: { call: (sel, a, b) => wrap({ sel: sel, white: a, alpha: b }) },
-  UIFont: { call: (sel, size) => wrap({ sel: sel, size: size }) }
-};
 // jinsb: a class answers .call(sel, ...args); an object answers its selector as a method (obj.foo_())
 // and .call(sel, ...args) as well (ControlCenter18 uses it on instances). Here a class's method that
 // makes a SpringBoard object returns it wrapped (wrap).
@@ -135,10 +120,10 @@ function wrap(x) {
   w.call = function (sel) { const f = x[sel]; return typeof f === "function" ? f.apply(x, [].slice.call(arguments, 1)) : null; };
   return w;
 }
-// The stand-in is one object, a class when a class name is asked (with .call);
+// The stand-in's classes (the tweak's own global names are in the same scope, so "SD_" names only).
 // jinsb's bridge wraps every object it hands over (a new wrapper each time, -isEqual: apart).
-function cls(name) { const C = CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }
-const CLASSES = {
+function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; if (!C.call) C.call = function (sel) { const f = C[sel]; return typeof f === "function" ? f.apply(C, [].slice.call(arguments, 1)) : null; }; return C; }
+const SD_CLASSES = {
   FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => null, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
