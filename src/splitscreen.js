@@ -102,6 +102,7 @@ function sdmk(clsName, frame) {
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
   let o = null;
   try { o = a.initWithFrame_(frame); } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
+  sdlog(clsName + " initWithFrame_ -> " + (o ? (typeof o) : String(o)) + " (a type " + typeof a + ", keys " + Object.keys(a).join(",") + ")");
   if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
   if (!o) sdlog(clsName + " initWithFrame: is null");
   return o;
