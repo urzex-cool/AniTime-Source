@@ -42,6 +42,7 @@ jobs:
           node --check src/ios16cc.js
           node --check src/glassisland.js
           node --check src/statuspill.js
+          node --check src/controlcenter27.js
           python3 src/check.py
           python3 src/sb_check.py
           python3 src/ca_check.py
@@ -49,6 +50,7 @@ jobs:
           python3 src/cc16_check.py
           python3 src/gi_check.py
           python3 src/sp_check.py
+          python3 src/cc27_check.py
       - name: the source is one file (repo.json) and the Pages folder has stable.json
         run: |
           test -s repo.json

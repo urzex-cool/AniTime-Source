@@ -23,9 +23,11 @@ def main():
     gi['script'] = open(os.path.join(HERE, 'glassisland.js'), encoding='utf-8').read()
     sp = json.load(open(os.path.join(HERE, 'statuspill.json'), encoding='utf-8'))
     sp['script'] = open(os.path.join(HERE, 'statuspill.js'), encoding='utf-8').read()
+    cc27 = json.load(open(os.path.join(HERE, 'controlcenter27.json'), encoding='utf-8'))
+    cc27['script'] = open(os.path.join(HERE, 'controlcenter27.js'), encoding='utf-8').read()
     repo = {"name": "AniTime",
-            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo, ClassicCC16, GlassIsland, StatusPill for jinsb",
-            "packages": [dict(pkg, script=script), cc, sb, ca, ss, cc16, gi, sp]}
+            "description": "AniTime, ControlCenter18, SnowBoard, CloseAll, SplitScreen Duo, ClassicCC16, GlassIsland, StatusPill, ControlCenter27 for jinsb",
+            "packages": [dict(pkg, script=script), cc, sb, ca, ss, cc16, gi, sp, cc27]}
     path = os.path.join(ROOT, "repo.json")
     json.dump(repo, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     open(os.path.join(ROOT, "tweak.built.js"), "w", encoding="utf-8").write(script)
