@@ -21,6 +21,7 @@ HARNESS = r"""
 const PREFS = __PREFS__;
 const AFTER = [], EVERY = [], LOGS = [], HOOKS = {}, WINDOWS = [], PRESENTERS = [], DEFAULTS = {};
 const APPS = { "com.apple.mobilesafari": 1, "com.apple.mobilenotes": 1, "com.test.other": 1 }, SCENES = {};
+var problems = [];
 let SWITCH_FN = null, PREFS_FN = null;
 const device = { model: "iPhone18,1", system: "27.2", width: 393, height: 852, scale: 3, duo: false };
 
@@ -125,7 +126,7 @@ function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; return C; 
 const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid, _scene: () => wrap(sceneFor(bid)) }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
-    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; return bid && APPS[bid] ? sceneFor(bid) : null; },
+    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; let sc = null; try { sc = bid && APPS[bid] ? sceneFor(bid) : null; } catch (e) { problems.push("sceneWithIdentifier_: " + e); } return sc; },
     scenes: () => { const arr = Object.keys(SCENES).map((k) => wrap(SCENES[k])); return { count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
   }) },
   FBApplicationUpdateScenesTransaction: { transaction: () => wrap({ setApplication_: () => {}, updateSceneWithIdentifier_: (bid) => { sceneFor(bid); }, begin: () => {}, synchronize: () => {} }) },
@@ -144,7 +145,6 @@ const SD_CLASSES = {
 """
 
 TESTS = r"""
-const problems = [];
 const FAILS = [];
 function ok(cond, what) { if (!cond) FAILS.push(what); }
 function eq(actual, want, what) { if (JSON.stringify(actual) !== JSON.stringify(want)) problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(actual)); }
