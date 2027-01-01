@@ -72,15 +72,15 @@ const SD_MENU = [
 function sdmsg(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
-  try {
-    const m = obj[sel]; if (typeof m === "function") return m.apply(obj, a);
-  } catch (e) {}
+  const key = sel.split(":").filter(function (s) { return s.length > 0; }).join("_") + "_";
+  const order = [key, sel, key + "_"];
+  for (let i = 0; i < order.length; i++) {
+    const m = obj[order[i]];
+    if (typeof m === "function") { try { return m.apply(obj, a); } catch (e) {} }
+  }
   try {
     const c = obj.call;
     if (typeof c === "function") return c.apply(obj, [sel].concat(a));
-  } catch (e) {}
-  try {
-    const f = obj[sel + "_"]; if (typeof f === "function") return f.apply(obj, a);
   } catch (e) {}
   return null;
 }
