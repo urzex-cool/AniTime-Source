@@ -128,7 +128,7 @@ def main():
     script = open(SCRIPT, encoding="utf-8").read()
     check(re.search(r"ClassicCC16[^\n]*for jinsb", script) is not None, "ios16cc.js is the ClassicCC16 script")
     check(not re.search(r"[^\x00-\x7F]", script), "ios16cc.js is plain ASCII")
-    for key in ("cornerRadius", "sliderRadius", "blurAlpha", "hideGlassBorders"):
+    for key in ("cornerRadius", "sliderRadius", "hideGlassBorders"):
         check('pref("%s")' % key in script, "ios16cc.js reads the setting %s" % key)
 
     node = shutil.which("node")
@@ -158,11 +158,11 @@ def main():
             res = json.loads(r.stdout.strip().splitlines()[-1])
             names = [h.split(" -")[0] for h in res["hooks"]]
             for clsName in ("CCUIContentModuleContentContainerView", "CCUIRoundButton", "CCUIButtonModuleView",
-                            "CCUIContinuousSliderView", "MTMaterialView"):
+                            "CCUIContinuousSliderView"):
                 check(clsName in names, "dry run: %s -layoutSubviews is hooked" % clsName)
-            check(any(l.startswith("[ClassicCC16]") and " loaded:" in l for l in res["lines"]), "dry run: the start line was logged")
+            check(any(l.startswith("[ClassicCC16]") and " loaded" in l for l in res["lines"]), "dry run: the start line was logged")
             check(any("hooks ready" in l for l in res["lines"]), "dry run: the hooks were reported ready")
-            check(any("restyled" in l for l in res["lines"]), "dry run: the restyle pass ran")
+            check(any("styled" in l for l in res["lines"]), "dry run: the restyle pass ran")
             errs = [l for l in res["lines"] if ("err" in l or "fail" in l)]
             check(not errs, "dry run: nothing threw" + (" (" + " | ".join(errs) + ")" if errs else ""))
     finally:

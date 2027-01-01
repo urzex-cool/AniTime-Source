@@ -223,7 +223,7 @@ tweak as a script, and its checks (`src/cc16_check.py`) are unchanged.
 
 Settings: `cornerRadius` (pt), `sliderRadius` (pt), `blurAlpha`, `hideGlassBorders`.
 `src/cc16_check.py` is its check: the manifest, `node --check`, plain ASCII, and a dry run against
-stand-ins for the bridge (the five hooks, the restyle pass, the log lines).
+stand-ins for the bridge (the hooks, the restyle pass, the log lines).
 
 ## Repository
 
