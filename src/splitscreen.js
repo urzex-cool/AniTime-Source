@@ -91,6 +91,7 @@ function sdmake(clsName, frame) {
   try {
     const a = C.alloc();
     if (!a) { sdlog(clsName + ".alloc() is null"); return null; }
+    sdlog(clsName + " alloc -> " + typeof a + " initWithFrame_ " + typeof a.initWithFrame_);
     const v = a.initWithFrame_(frame);
     if (!v) sdlog(clsName + " initWithFrame_ is null");
     return v || null;
