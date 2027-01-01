@@ -85,11 +85,15 @@ function __send(st, s, a) {
   if (sel === 'isHidden' || sel === 'hidden') return st.hidden;
   if (sel === 'setHidden:') { st.hidden = !!a[0]; return undefined; }
   if (sel === 'setTag:') { st.tag = Number(a[0]) || 0; if (st.cls === 'UIWindow') WINDOWS.push(st); return undefined; }
+  if (sel === 'setFrame:') { if (Array.isArray(a[0])) st.frame = a[0].slice(); return undefined; }
+  if (sel === 'setPhase:') { st.phase = Number(a[0]) || 0; return undefined; }
+  if (sel === 'setX:') { st.x = Number(a[0]) || 0; return undefined; }
+  if (sel === 'setY:') { st.y = Number(a[0]) || 0; return undefined; }
+  if (sel === 'setTouches:') { st.touches = (a[0] || []).map(x => x && x.__st ? x.__st : x); return undefined; }
   if (sel === 'removeFromSuperview') { st.removed = true; return undefined; }
   if (sel === 'addSubview:') { if (a[0] && a[0].__st) st.subs.push(a[0].__st); return undefined; }
   if (sel === 'setBackgroundColor:') { st.bg = a[0]; return undefined; }
   if (sel === 'setText:') { st.text = String(a[0]); return undefined; }
-  if (sel === 'setFrame:') { if (Array.isArray(a[0])) st.frame = a[0].slice(); return undefined; }
   if (sel === 'respondsToSelector:') return true;
   if (sel === 'description') return 'host(' + st.cls + ')';
   if (sel === 'sharedInstance' || sel === 'sharedTelephonyManager') return host('SBShared');
@@ -125,8 +129,7 @@ function __send(st, s, a) {
   if (sel === 'phase') return st.phase;
   if (sel === 'locationInWindow') return [st.x, st.y];
   return undefined;
-}
-const KNOWN = ["UIWindow", "UIView", "UILabel", "UIImageView", "UIImage", "UIScreen", "UIColor", "UIFont",
+}const KNOWN = ["UIWindow", "UIView", "UILabel", "UIImageView", "UIImage", "UIScreen", "UIColor", "UIFont",
   "UIVisualEffectView", "UIBlurEffect", "UIScrollView", "UIApplication", "UIBezierPath", "CAShapeLayer",
   "CABasicAnimation", "CAMediaTimingFunction", "UIImpactFeedbackGenerator", "AVAudioSession",
   "SBWiFiManager", "SBBluetoothController", "SBAirplaneModeController", "SBTelephonyManager",
@@ -138,7 +141,6 @@ function __cls(name) {
     get(t, k) {
       if (typeof k !== 'string') return undefined;
       if (k === 'alloc') return () => ({
-        __st: { cls: name },
         initWithFrame_: (f) => host(name),
         initWithEffect_: (e) => host(name),
         initWithWindowScene_: (s) => host(name),
@@ -180,14 +182,16 @@ function tick(seconds) {
 }
 function touch(x, y, phase) {
   const t = host('UITouch');
-  t.__st.phase = phase; t.__st.x = x; t.__st.y = y;
+  t.setPhase_(phase);
+  t.setX_(x);
+  t.setY_(y);
   return t;
 }
 function press(win, hookFn, x, y, phases) {
   for (const ph of phases) {
     const t = touch(x, y, ph);
     const ev = host('UIEvent');
-    ev.__st.touches = [t.__st];
+    ev.setTouches_([t]);
     hookFn(win, (e) => {}, ev);
   }
 }
