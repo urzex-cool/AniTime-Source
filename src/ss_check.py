@@ -130,7 +130,8 @@ const SD_CLASSES = {
   // by our own scene id, as on a device
   FBSceneManager: { sharedInstance: () => wrap({ sceneWithIdentifier_: (id) => {
       const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : "";
-      return bid && APPS[bid] ? wrap(sceneFor(bid)) : null;
+      if (bid && APPS[bid]) return wrap(sceneFor(bid));
+      if (bid) problems.push("no bid " + bid + " for " + id);
     }, scenes: () => wrap(Object.keys(SCENES).map((k) => wrap(SCENES[k]))) }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
   NSUserDefaults: { standardUserDefaults: () => wrap({
