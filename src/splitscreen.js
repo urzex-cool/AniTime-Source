@@ -337,7 +337,9 @@ function build() {
       const C = sdcls("UIView");
       let keys = "";
       try { keys = Object.keys(C || {}).join(","); } catch (e) { keys = "?"; }
-      sdlog("UIView: cls null=" + (!C) + " alloc " + typeof (C && C.alloc) + " keys " + keys + " methodForSelector " + typeof (C && C.methodForSelector));
+      const a = sdalloc(C);
+      sdlog("UIView: cls null=" + (!C) + " alloc " + typeof (C && C.alloc) + " alloc-> " + (a === null ? "null" : typeof a) + " keys " + keys + " call " + typeof (C && C.call));
+      if (a) sdlog("alloc: parts " + Object.keys(a).join(",") + " initWithFrame_ " + typeof a.initWithFrame_ + " call " + typeof a.call);
     }
     sdmsg(rootWin, "addSubview:", [container]);
     sdlog("after addSubview: container subviews " + ((container && container.subviews) || []).length + " root " + ((rootWin && rootWin.subviews) || []).length);
