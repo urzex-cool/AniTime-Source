@@ -128,7 +128,7 @@ const SD_CLASSES = {
   SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
     sceneWithIdentifier_: (id) => { const bid = String(id).indexOf("com.jinsb.splitscreen.host.") === 0 ? String(id).split(".").slice(5).join(".") : ""; return bid && APPS[bid] ? wrap(sceneFor(bid)) : null; },
-    scenes: () => Object.keys(SCENES).map((k) => wrap(SCENES[k]))
+    scenes: () => { const arr = Object.keys(SCENES).map((k) => wrap(SCENES[k])); return { count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
   }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
   NSUserDefaults: { standardUserDefaults: () => wrap({

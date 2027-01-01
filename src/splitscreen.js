@@ -242,6 +242,14 @@ function sceneFor(sm, bid, sceneID) {
     const id = String(sdmsg(all[i], "identifier") || "");
     if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return all[i];
   }
+  try {
+    const j = sdmsg(sm, "scenes");
+    if (j && typeof j.length !== "number") {
+      sdlog("scenes of class " + (j.constructor ? j.constructor.name : "?") + " keys " + Object.keys(j).join(",") + " count " + typeof j.count);
+      if (typeof j.count === "function") { const n = Number(j.count()); for (let i = 0; i < n; i++) { const o = sdmsg(j, "objectAtIndex:", [i]); const id = String(sdmsg(o, "identifier") || ""); if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return o; } }
+      if (typeof j.anyObject === "function") { const o = sdmsg(j, "anyObject"); if (o) sdlog("anyObject " + String(sdmsg(o, "identifier"))); }
+    }
+  } catch (e) { sdlog("scenes: " + e); }
   return null;
 }
 // Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
