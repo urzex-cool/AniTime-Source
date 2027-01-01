@@ -1,16 +1,19 @@
 // ======================================================================
-// ClassicCC16 for jinsb (iOS 27.0 - 27.2.x)
-// Restyles Control Center towards iOS 16:
-//   - Rounded-square module tiles instead of circular Liquid Glass buttons
-//   - Dark frosted blur backdrop instead of glossy Liquid Glass borders
-//   - No extra UIWindow overlay (safe: never locks the screen)
-//
-// Plain ASCII only for jinsb JS bridge and CI checks.
+// ClassicCC16 v1.0.2 for jinsb (iOS 27.0 - 27.2.x)
+// Restyles Control Center towards classic iOS 16:
+//   - Hooks installed immediately at load (like AniTime; onSwitch toggles off/on)
+//   - Recursive squircle rounding (subviews + sublayers, depth 4)
+//   - Sliders stay rounded-square after drag/value updates + monochrome glyphs
+//   - No clipping on long-press / context menu / expanded module containers
+//   - Strips Liquid Glass borders/gradient rims, applies dark frosted blur
+//   - Plain ASCII only
 // ======================================================================
 
 const CC16_DEFAULT_RADIUS = 18;
-const CC16_SLIDER_RADIUS = 22;
+const CC16_DEFAULT_SLIDER_RADIUS = 22;
+const CC16_DEFAULT_BLUR_ALPHA = 0.62;
 const CC16_BLUR_TAG = 160027001;
+const CC16_MAX_DEPTH = 4;
 
 let cc16Enabled = true;
 let cc16HooksInstalled = false;
@@ -43,56 +46,112 @@ function cc16Color(w, a) {
 function cc16Prefs() {
   return {
     radius: cc16Clamp(cc16Num(pref("cornerRadius"), CC16_DEFAULT_RADIUS), 8, 28),
-    sliderRadius: cc16Clamp(cc16Num(pref("sliderRadius"), CC16_SLIDER_RADIUS), 10, 30),
-    blurAlpha: cc16Clamp(cc16Num(pref("blurAlpha"), 0.58), 0.25, 0.90),
+    sliderRadius: cc16Clamp(cc16Num(pref("sliderRadius"), CC16_DEFAULT_SLIDER_RADIUS), 10, 30),
+    blurAlpha: cc16Clamp(cc16Num(pref("blurAlpha"), CC16_DEFAULT_BLUR_ALPHA), 0.25, 0.90),
     hideBorders: pref("hideGlassBorders") !== false
   };
+}
+
+function cc16Desc(obj) {
+  try { return String(cc16Msg(obj, "description") || ""); } catch (e) { return ""; }
+}
+
+function cc16IsContextOrMenu(view) {
+  const d = cc16Desc(view);
+  return d.indexOf("ContextMenu") >= 0 ||
+         d.indexOf("CCUIMenuModule") >= 0 ||
+         d.indexOf("Platter") >= 0;
 }
 
 function cc16IsInsideCC(view) {
   let cur = view;
   let depth = 0;
-  while (cur && depth < 10) {
-    try {
-      const desc = String(cc16Msg(cur, "description") || "");
-      if (desc.indexOf("CCUI") >= 0 || desc.indexOf("ControlCenter") >= 0 || desc.indexOf("SBControlCenter") >= 0) {
-        return true;
-      }
-      cur = cc16Msg(cur, "superview");
-    } catch (e) {
-      break;
+  while (cur && depth < 12) {
+    const d = cc16Desc(cur);
+    if (d.indexOf("CCUI") >= 0 || d.indexOf("ControlCenter") >= 0 || d.indexOf("SBControlCenter") >= 0) {
+      return true;
     }
+    try { cur = cc16Msg(cur, "superview"); } catch (e) { break; }
     depth++;
   }
   return false;
 }
 
-function cc16ApplyRoundedSquare(view, targetRadius, hideBorders) {
-  if (!view) return;
+function cc16ClampLayerTree(layer, targetRadius, hideBorders, depth) {
+  if (!layer || depth > CC16_MAX_DEPTH) return;
   try {
-    const frame = cc16Msg(view, "bounds");
-    if (!frame || frame.length < 4) return;
-    const w = cc16Num(frame[2], 0);
-    const h = cc16Num(frame[3], 0);
-    if (w < 30 || h < 30) return;
+    const desc = cc16Desc(layer);
+    const bounds = cc16Msg(layer, "bounds");
+    if (bounds && bounds.length >= 4) {
+      const w = cc16Num(bounds[2], 0);
+      const h = cc16Num(bounds[3], 0);
+      if (w >= 26 && h >= 26) {
+        const minSide = Math.min(w, h);
+        const curR = cc16Num(cc16Msg(layer, "cornerRadius"), 0);
+        const nextR = Math.min(targetRadius, minSide * 0.36);
 
-    const layer = cc16Msg(view, "layer");
-    if (!layer) return;
-
-    const minSide = Math.min(w, h);
-    const r = Math.min(targetRadius, minSide * 0.36);
-
-    cc16Msg(layer, "setCornerRadius:", [r]);
-    // "continuous" matches iOS 16 squircle corners
-    cc16Msg(layer, "setCornerCurve:", ["continuous"]);
-    cc16Msg(view, "setClipsToBounds:", [true]);
+        // Clamp circular/capsule layers down to iOS 16 squircle radius
+        if (curR >= minSide * 0.32 || curR > nextR) {
+          cc16Msg(layer, "setCornerRadius:", [nextR]);
+          cc16Msg(layer, "setCornerCurve:", ["continuous"]);
+        } else if (depth === 0 && curR === 0 && w >= 44 && h >= 44) {
+          cc16Msg(layer, "setCornerRadius:", [nextR]);
+          cc16Msg(layer, "setCornerCurve:", ["continuous"]);
+        }
+      }
+    }
 
     if (hideBorders) {
       cc16Msg(layer, "setBorderWidth:", [0]);
       cc16Msg(layer, "setShadowOpacity:", [0]);
+      // Hide glossy Liquid Glass rim gradients
+      if (desc.indexOf("CAGradientLayer") >= 0) {
+        cc16Msg(layer, "setHidden:", [true]);
+        cc16Msg(layer, "setOpacity:", [0]);
+      }
+    }
+
+    const mask = cc16Msg(layer, "mask");
+    if (mask) cc16ClampLayerTree(mask, targetRadius, hideBorders, depth + 1);
+
+    const sublayers = cc16Msg(layer, "sublayers");
+    if (Array.isArray(sublayers)) {
+      for (let i = 0; i < sublayers.length; i++) {
+        cc16ClampLayerTree(sublayers[i], targetRadius, hideBorders, depth + 1);
+      }
+    }
+  } catch (e) {}
+}
+
+function cc16ApplyRoundedSquare(view, targetRadius, hideBorders, allowClipping) {
+  if (!view) return;
+  try {
+    const isMenu = cc16IsContextOrMenu(view);
+    const bounds = cc16Msg(view, "bounds");
+    if (!bounds || bounds.length < 4) return;
+    const w = cc16Num(bounds[2], 0);
+    const h = cc16Num(bounds[3], 0);
+    if (w < 26 || h < 26) return;
+
+    const minSide = Math.min(w, h);
+    const r = Math.min(targetRadius, minSide * 0.36);
+
+    const layer = cc16Msg(view, "layer");
+    if (layer) {
+      cc16Msg(layer, "setCornerRadius:", [r]);
+      cc16Msg(layer, "setCornerCurve:", ["continuous"]);
+      cc16ClampLayerTree(layer, r, hideBorders, 0);
+    }
+
+    // Do not clip expanded modules or long-press context menus
+    const looksExpanded = (w > 260 && h > 220) || isMenu;
+    if (allowClipping && !looksExpanded) {
+      cc16Msg(view, "setClipsToBounds:", [true]);
+    } else if (looksExpanded) {
+      cc16Msg(view, "setClipsToBounds:", [false]);
     }
   } catch (e) {
-    cc16Log("roundedSquare err: " + e);
+    cc16Log("rounded err: " + e);
   }
 }
 
@@ -103,92 +162,150 @@ function cc16ApplyBlurBackdrop(view, blurAlpha) {
     if (!bounds || bounds.length < 4) return;
     const w = cc16Num(bounds[2], 0);
     const h = cc16Num(bounds[3], 0);
-    if (w < 40 || h < 40) return;
+    if (w < 38 || h < 38) return;
 
     const subviews = cc16Msg(view, "subviews");
-    let found = null;
+    let blurView = null;
     if (Array.isArray(subviews)) {
       for (let i = 0; i < subviews.length; i++) {
         if (cc16Num(cc16Msg(subviews[i], "tag"), 0) === CC16_BLUR_TAG) {
-          found = subviews[i];
+          blurView = subviews[i];
           break;
         }
       }
     }
 
-    if (!found) {
+    if (!blurView) {
       const blurEffectCls = cc16Cls("UIBlurEffect");
       const visualCls = cc16Cls("UIVisualEffectView");
       if (blurEffectCls && visualCls) {
-        // Style 2 = UIBlurEffectStyleDark, 16 = systemUltraThinMaterialDark
+        // Style 2 = UIBlurEffectStyleDark (classic iOS 16 frosted dark blur)
         const eff = cc16Msg(blurEffectCls, "effectWithStyle:", [2]);
         const alloced = visualCls.alloc();
         if (eff && alloced) {
-          found = alloced.initWithEffect_(eff);
-          if (found) {
-            cc16Msg(found, "setTag:", [CC16_BLUR_TAG]);
-            cc16Msg(found, "setUserInteractionEnabled:", [false]);
-            cc16Msg(view, "insertSubview:atIndex:", [found, 0]);
+          blurView = alloced.initWithEffect_(eff);
+          if (blurView) {
+            cc16Msg(blurView, "setTag:", [CC16_BLUR_TAG]);
+            cc16Msg(blurView, "setUserInteractionEnabled:", [false]);
+            cc16Msg(view, "insertSubview:atIndex:", [blurView, 0]);
           }
         }
       }
     }
 
-    if (found) {
-      cc16Msg(found, "setFrame:", [[0, 0, w, h]]);
-      cc16Msg(found, "setAlpha:", [blurAlpha]);
+    if (blurView) {
+      cc16Msg(blurView, "setFrame:", [[0, 0, w, h]]);
+      cc16Msg(blurView, "setAlpha:", [blurAlpha]);
+      const bLayer = cc16Msg(blurView, "layer");
+      if (bLayer) {
+        cc16Msg(bLayer, "setCornerRadius:", [Math.min(cc16Prefs().radius, Math.min(w, h) * 0.36)]);
+        cc16Msg(bLayer, "setCornerCurve:", ["continuous"]);
+        cc16Msg(bLayer, "setMasksToBounds:", [true]);
+      }
     }
 
-    // Soft dark iOS 16 module tint
-    cc16Msg(view, "setBackgroundColor:", [cc16Color(0.08, blurAlpha * 0.72)]);
+    // Dark frosted tint to cover translucent Liquid Glass shimmer
+    cc16Msg(view, "setBackgroundColor:", [cc16Color(0.08, Math.min(0.88, blurAlpha * 0.90))]);
   } catch (e) {
     cc16Log("blur err: " + e);
   }
 }
 
-function cc16StyleModuleView(view, isSlider) {
+function cc16TintSliderGlyphs(view, depth) {
+  if (!view || depth > CC16_MAX_DEPTH) return;
+  try {
+    const d = cc16Desc(view);
+    if (d.indexOf("UIImageView") >= 0 || d.indexOf("Glyph") >= 0 || d.indexOf("CAPackage") >= 0) {
+      cc16Msg(view, "setTintColor:", [cc16Color(0.20, 0.92)]);
+    }
+    const subviews = cc16Msg(view, "subviews");
+    if (Array.isArray(subviews)) {
+      for (let i = 0; i < subviews.length; i++) {
+        cc16TintSliderGlyphs(subviews[i], depth + 1);
+      }
+    }
+  } catch (e) {}
+}
+
+function cc16WalkTree(view, radius, hideBorders, allowClipping, depth) {
+  if (!view || depth > CC16_MAX_DEPTH) return;
+  cc16ApplyRoundedSquare(view, radius, hideBorders, allowClipping);
+  try {
+    const subviews = cc16Msg(view, "subviews");
+    if (Array.isArray(subviews)) {
+      for (let i = 0; i < subviews.length; i++) {
+        cc16WalkTree(subviews[i], radius, hideBorders, allowClipping, depth + 1);
+      }
+    }
+  } catch (e) {}
+}
+
+function cc16StyleSlider(view) {
   if (!cc16Enabled || !view) return;
   const p = cc16Prefs();
-  cc16ApplyRoundedSquare(view, isSlider ? p.sliderRadius : p.radius, p.hideBorders);
-  if (p.hideBorders) {
-    const layer = cc16Msg(view, "layer");
-    if (layer) cc16Msg(layer, "setBorderWidth:", [0]);
+  cc16WalkTree(view, p.sliderRadius, p.hideBorders, true, 0);
+  // Also style superview so the outer pill mask becomes rounded-square
+  try {
+    const parent = cc16Msg(view, "superview");
+    if (parent) {
+      cc16ApplyRoundedSquare(parent, p.sliderRadius, p.hideBorders, true);
+      cc16ApplyBlurBackdrop(parent, p.blurAlpha);
+    }
+  } catch (e) {}
+  cc16TintSliderGlyphs(view, 0);
+}
+
+function cc16StyleTile(view, isContainer) {
+  if (!cc16Enabled || !view) return;
+  const p = cc16Prefs();
+  // Do NOT force clipsToBounds on outer module containers (prevents context-menu clipping)
+  cc16WalkTree(view, p.radius, p.hideBorders, !isContainer, 0);
+  if (isContainer) {
+    cc16ApplyBlurBackdrop(view, p.blurAlpha);
   }
 }
 
 function cc16RestyleAllVisible() {
   if (!cc16Enabled) return;
   const p = cc16Prefs();
-  const classTargets = [
-    "CCUIContentModuleContentContainerView",
-    "CCUIButtonModuleView",
-    "CCUIRoundButton",
-    "CCUILabeledRoundButton",
-    "MTMaterialView"
-  ];
   let count = 0;
-  for (let c = 0; c < classTargets.length; c++) {
-    const name = classTargets[c];
+
+  const containers = ["CCUIContentModuleContentContainerView"];
+  for (let c = 0; c < containers.length; c++) {
     let list = [];
-    try { list = views(name) || []; } catch (e) { continue; }
+    try { list = views(containers[c]) || []; } catch (e) { continue; }
     for (let i = 0; i < list.length; i++) {
-      const v = list[i];
-      if (!v) continue;
-      if (name === "MTMaterialView" && !cc16IsInsideCC(v)) continue;
-      cc16ApplyRoundedSquare(v, p.radius, p.hideBorders);
-      if (name === "CCUIContentModuleContentContainerView" || name === "MTMaterialView") {
-        cc16ApplyBlurBackdrop(v, p.blurAlpha);
-      }
+      cc16StyleTile(list[i], true);
       count++;
     }
+  }
+
+  const buttons = ["CCUIRoundButton", "CCUIButtonModuleView", "CCUILabeledRoundButton"];
+  for (let b = 0; b < buttons.length; b++) {
+    let list = [];
+    try { list = views(buttons[b]) || []; } catch (e) { continue; }
+    for (let i = 0; i < list.length; i++) {
+      cc16StyleTile(list[i], false);
+      count++;
+    }
+  }
+
+  let mats = [];
+  try { mats = views("MTMaterialView") || []; } catch (e) {}
+  for (let i = 0; i < mats.length; i++) {
+    if (!cc16IsInsideCC(mats[i])) continue;
+    cc16ApplyRoundedSquare(mats[i], p.radius, p.hideBorders, false);
+    cc16ApplyBlurBackdrop(mats[i], p.blurAlpha);
+    count++;
   }
 
   let sliders = [];
   try { sliders = views("CCUIContinuousSliderView") || []; } catch (e) {}
   for (let i = 0; i < sliders.length; i++) {
-    cc16StyleModuleView(sliders[i], true);
+    cc16StyleSlider(sliders[i]);
     count++;
   }
+
   cc16Log("restyled " + count + " CC view(s)");
 }
 
@@ -209,64 +326,84 @@ function cc16InstallHooks() {
   if (cc16HooksInstalled) return;
   cc16HooksInstalled = true;
 
-  const p = cc16Prefs();
-
-  // Control Center module container tiles (rounded squares + dark blur)
   cc16HookSafe("CCUIContentModuleContentContainerView", "layoutSubviews", function (self, orig) {
     orig();
     if (!cc16Enabled) return;
-    cc16ApplyRoundedSquare(self, cc16Prefs().radius, cc16Prefs().hideBorders);
-    cc16ApplyBlurBackdrop(self, cc16Prefs().blurAlpha);
+    cc16StyleTile(self, true);
   });
 
-  // Connectivity & toggle buttons (turn circular buttons into iOS 16 rounded squares)
   cc16HookSafe("CCUIRoundButton", "layoutSubviews", function (self, orig) {
     orig();
     if (!cc16Enabled) return;
-    cc16ApplyRoundedSquare(self, cc16Prefs().radius, cc16Prefs().hideBorders);
+    cc16StyleTile(self, false);
+  });
+
+  cc16HookSafe("CCUIRoundButton", "setSelected:", function (self, orig, val) {
+    orig(val);
+    if (!cc16Enabled) return;
+    cc16StyleTile(self, false);
+  });
+
+  cc16HookSafe("CCUIRoundButton", "setHighlighted:", function (self, orig, val) {
+    orig(val);
+    if (!cc16Enabled) return;
+    cc16StyleTile(self, false);
   });
 
   cc16HookSafe("CCUIButtonModuleView", "layoutSubviews", function (self, orig) {
     orig();
     if (!cc16Enabled) return;
-    cc16ApplyRoundedSquare(self, cc16Prefs().radius, cc16Prefs().hideBorders);
+    cc16StyleTile(self, false);
   });
 
-  // Brightness / Volume sliders
+  cc16HookSafe("CCUIButtonModuleView", "setSelected:", function (self, orig, val) {
+    orig(val);
+    if (!cc16Enabled) return;
+    cc16StyleTile(self, false);
+  });
+
   cc16HookSafe("CCUIContinuousSliderView", "layoutSubviews", function (self, orig) {
     orig();
     if (!cc16Enabled) return;
-    cc16ApplyRoundedSquare(self, cc16Prefs().sliderRadius, cc16Prefs().hideBorders);
+    cc16StyleSlider(self);
   });
 
-  // Strip Liquid Glass border highlights inside Control Center material views
+  cc16HookSafe("CCUIContinuousSliderView", "setValue:", function (self, orig, val) {
+    orig(val);
+    if (!cc16Enabled) return;
+    cc16StyleSlider(self);
+  });
+
+  cc16HookSafe("CCUIContinuousSliderView", "setGlyphState:", function (self, orig, val) {
+    orig(val);
+    if (!cc16Enabled) return;
+    cc16StyleSlider(self);
+  });
+
   cc16HookSafe("MTMaterialView", "layoutSubviews", function (self, orig) {
     orig();
-    if (!cc16Enabled) return;
-    if (!cc16IsInsideCC(self)) return;
-    cc16ApplyRoundedSquare(self, cc16Prefs().radius, cc16Prefs().hideBorders);
-    cc16ApplyBlurBackdrop(self, cc16Prefs().blurAlpha);
+    if (!cc16Enabled || !cc16IsInsideCC(self)) return;
+    const p = cc16Prefs();
+    cc16ApplyRoundedSquare(self, p.radius, p.hideBorders, false);
+    cc16ApplyBlurBackdrop(self, p.blurAlpha);
   });
 
-  cc16Log("hooks ready (radius=" + p.radius + ", blurAlpha=" + p.blurAlpha + ")");
+  cc16Log("hooks ready");
 }
 
-// jinsb does not call onSwitch(true) when the script is loaded: install the hooks and restyle right
-// away, the way AniTime does. The tweak's switch in the Tweaks tab still turns it off and on.
+// Install immediately on load (same pattern as AniTime in jinsb)
 cc16InstallHooks();
-after(0.4, function () { if (cc16Enabled) cc16RestyleAllVisible(); });
+after(0.4, function () {
+  if (cc16Enabled) cc16RestyleAllVisible();
+});
 
 onSwitch(function (on) {
   cc16Enabled = !!on;
-  if (!cc16Enabled) {
-    cc16Log("off");
-    return;
+  if (cc16Enabled) {
+    cc16InstallHooks();
+    after(0.2, function () { cc16RestyleAllVisible(); });
   }
-  cc16InstallHooks();
-  after(0.2, function () {
-    if (cc16Enabled) cc16RestyleAllVisible();
-  });
-  cc16Log("on");
+  cc16Log(cc16Enabled ? "on" : "off");
 });
 
 onPrefs(function () {
@@ -275,7 +412,8 @@ onPrefs(function () {
   }
 });
 
-cc16Log("loaded: CCUIContainer=" + !!cc16Cls("CCUIContentModuleContentContainerView") +
+cc16Log("v1.0.2 loaded: CCUIContainer=" + !!cc16Cls("CCUIContentModuleContentContainerView") +
   " CCUIRoundButton=" + !!cc16Cls("CCUIRoundButton") +
   " CCUIButtonModuleView=" + !!cc16Cls("CCUIButtonModuleView") +
+  " Slider=" + !!cc16Cls("CCUIContinuousSliderView") +
   " MTMaterialView=" + !!cc16Cls("MTMaterialView"));

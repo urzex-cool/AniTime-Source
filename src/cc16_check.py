@@ -126,7 +126,7 @@ def main():
         check(key in keys, "prefs have the setting %s" % key)
 
     script = open(SCRIPT, encoding="utf-8").read()
-    check("ClassicCC16 for jinsb" in script, "ios16cc.js is the ClassicCC16 script")
+    check(re.search(r"ClassicCC16[^\n]*for jinsb", script) is not None, "ios16cc.js is the ClassicCC16 script")
     check(not re.search(r"[^\x00-\x7F]", script), "ios16cc.js is plain ASCII")
     for key in ("cornerRadius", "sliderRadius", "blurAlpha", "hideGlassBorders"):
         check('pref("%s")' % key in script, "ios16cc.js reads the setting %s" % key)
