@@ -271,11 +271,13 @@ function sceneByIdentifier(sm, bid) {
     if (!set) return null;
     let n = 0;
     try { n = Number(sdmsg(set, "count")); } catch (e) { n = 0; }
+    sdlog("holder: count " + sdmsg(set, "count") + " obj0 " + (sdmsg(set, "objectAtIndex:", [0]) ? "y" : "n") + " id0 " + String(sdmsg(sdmsg(set, "objectAtIndex:", [0]), "identifier")));
     for (let i = 0; i < n; i++) {
       const s = sdmsg(set, "objectAtIndex:", [i]);
       if (!s) continue;
       let id = "";
       try { id = String(sdmsg(s, "identifier") || ""); } catch (e) {}
+      sdlog("holder[" + i + "] id " + id + " match " + (id === bid));
       if (id === bid) return s;
     }
   } catch (e) { sdlog("sceneByIdentifier: " + e); }
