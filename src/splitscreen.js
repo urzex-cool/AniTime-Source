@@ -235,12 +235,22 @@ function sceneManager() {
   return c ? sdmsg(c, "sharedInstance") : null;
 }
 function sceneFor(sm, bid, sceneID) {
-  // the app's own scene first: FBSceneManager -sceneWithIdentifier: with the app's bundle id (a
-  // scene's identifier on iOS is its bundle id; the package also looks it up among -scenes).
+  // the app's own scene: FBSceneManager -sceneWithIdentifier: with the app's bundle id (a scene's
+  // identifier on iOS is its bundle id), our own scene id, or the scene the app itself reports
+  // (-_scene, -scene).
   const s0 = sdmsg(sm, "sceneWithIdentifier:", [sceneID]);
   if (s0) return s0;
   const s1 = sdmsg(sm, "sceneWithIdentifier:", [bid]);
   if (s1) return s1;
+  return null;
+}
+function appScene(app) {
+  if (!app) return null;
+  const sels = ["_scene", "scene", "mainScene", "_mainScene"];
+  for (let i = 0; i < sels.length; i++) {
+    const s = sdmsg(app, sels[i]);
+    if (s) { sdlog("app scene by " + sels[i]); return s; }
+  }
   return null;
 }
 // Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
@@ -257,8 +267,8 @@ function makeHost(slot, bid) {
     const sm = sceneManager();
     if (!sm) { sdlog("FBSceneManager is not here"); return null; }
     const sceneID = "com.jinsb.splitscreen.host." + slot + "." + bid;
-    const scene = sceneFor(sm, bid, sceneID);
-    sdlog(slot + ": scene " + (scene ? "found" : "missing") + " (direct " + (sdmsg(sm, "sceneWithIdentifier:", [bid]) ? "y" : "n") + ", own " + (sdmsg(sm, "sceneWithIdentifier:", [sceneID]) ? "y" : "n") + ")");
+    let scene = sceneFor(sm, bid, sceneID);
+    if (!scene) scene = appScene(app);
     if (!scene) { sdlog(slot + ": no FBScene for " + bid + " (open the app once)"); return null; }
     const pm = sdmsg(scene, "uiPresentationManager");
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }
