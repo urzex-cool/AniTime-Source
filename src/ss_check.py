@@ -102,9 +102,9 @@ StandPresenter.prototype.presentationView = function () { if (!this.view) this.v
 StandPresenter.prototype.call = function (sel) { const f = this[sel]; return typeof f === "function" ? f.apply(this, [].slice.call(arguments, 1)) : null; };
 const SD_LOG = [];
 function sdlog(s) { SD_LOG.push(String(s)); LOGS.push("[sd] " + s); }
-function sceneFor(bid) {
+function appScene(bid) {
   // the stand-in: a scene for every app that was opened (APPS), made when first asked for
-  if (!APPS[bid]) return null;
+  if (!APPS[bid]) { problems.push("appScene: no app " + bid); return null; }
   if (!Object.prototype.hasOwnProperty.call(SCENES, bid)) {
     const sc = {
       identifier: () => "scene." + bid,
@@ -114,7 +114,9 @@ function sceneFor(bid) {
     };
     SCENES[bid] = sc;
   }
-  return SCENES[bid];
+  const out = SCENES[bid];
+  problems.push("appScene(" + bid + ") -> " + (out ? "object" : String(out)));
+  return out;
 }
 // jinsb: a class answers .call(sel, ...args) and an object its selector as a method (obj.foo_()), so
 // the stand-in's class table is called with call(cls, "sharedInstance") and its objects are the
@@ -125,12 +127,12 @@ function sceneFor(bid) {
 function wrap(x) { return x; }
 function cls(name) { const C = SD_CLASSES[name]; if (!C) return null; return C; }
 const SD_CLASSES = {
-  SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid, _scene: () => wrap(sceneFor(bid)) }) : null }) },
+  SBApplicationController: { sharedInstance: () => wrap({ applicationWithBundleIdentifier_: (bid) => APPS[bid] ? wrap({ bundleID: bid, _scene: () => wrap(appScene(bid)) }) : null }) },
   FBSceneManager: { sharedInstance: () => wrap({
-    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; let sc = null; try { sc = bid && APPS[bid] ? sceneFor(bid) : null; } catch (e) { problems.push("sceneWithIdentifier_: " + e); } return sc; },
+    sceneWithIdentifier_: (id) => { const s = String(id); const bid = s.indexOf("com.jinsb.splitscreen.host.") === 0 ? s.split(".").slice(5).join(".") : s; return bid && APPS[bid] ? appScene(bid) : null; },
     scenes: () => { const arr = Object.keys(SCENES).map((k) => wrap(SCENES[k])); return { count: () => arr.length, objectAtIndex_: (i) => arr[i] || null, allObjects: () => arr }; }
   }) },
-  FBApplicationUpdateScenesTransaction: { transaction: () => wrap({ setApplication_: () => {}, updateSceneWithIdentifier_: (bid) => { sceneFor(bid); }, begin: () => {}, synchronize: () => {} }) },
+  FBApplicationUpdateScenesTransaction: { transaction: () => wrap({ setApplication_: () => {}, updateSceneWithIdentifier_: (bid) => { appScene(bid); }, begin: () => {}, synchronize: () => {} }) },
   LSApplicationWorkspace: { defaultWorkspace: () => wrap({ allInstalledApplications: () => wrap(Object.keys(APPS).map((bid) => wrap({ applicationIdentifier: () => bid, localizedName: () => "App " + bid.split(".").pop() }))) }) },
   NSUserDefaults: { standardUserDefaults: () => wrap({
     setObject_forKey_: (o, k) => { DEFAULTS[k] = o; return true; },
