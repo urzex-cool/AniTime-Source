@@ -93,6 +93,9 @@ function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) 
 // class's (or object's) own method by its plain name first: the bridge answers obj.alloc() and
 // obj.initWithFrame_(f).
 function sdmk(clsName, frame) {
+  return null;
+}
+function sdmkOld(clsName, frame) {
   const C = sdcls(clsName);
   if (!C) { sdlog(clsName + " is not here"); return null; }
   let a = null;
