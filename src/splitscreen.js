@@ -66,6 +66,23 @@ const SD_MENU = [
   ["half", "Reset 50 / 50"], ["ctop", "Collapse top"], ["cbot", "Collapse bottom"]
 ];
 
+// The one place the tweak talks to SpringBoard: a class with .call(sel, ...) and a message to an
+// object. jinsb's bridge gives the object directly (obj.setHidden_(true)) or through its .call;
+// both are tried, so a proxy that has only one of them works.
+function sdmsg(obj, sel, args) {
+  if (!obj) return null;
+  const a = args || [];
+  try {
+    if (sel.slice(-1) !== ":") { const m = obj[sel]; if (typeof m === "function") return m.apply(obj, []); }
+    const c = obj.call;
+    if (typeof c === "function") { const r = c.apply(obj, [sel].concat(a)); return r; }
+  } catch (e) {}
+  try { const m = obj[sel]; if (typeof m === "function") return m.apply(obj, a); } catch (e) {}
+  return null;
+}
+function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
+function sdalloc(x) { return sdmsg(x, "alloc") || x; }
+
 let enabled = false;
 let rootWin = null, container = null, topPane = null, bottomPane = null;
 let divider = null, restoreBtn = null, restoreLabel = null;
@@ -176,18 +193,17 @@ function restoreSession() {
 // ------------------------------------------------------------------ the private scene bridge
 
 function sceneManager() {
-  try { const c = cls("FBSceneManager"); return c ? c.call("sharedInstance") : null; } catch (e) { return null; }
+  const c = sdcls("FBSceneManager");
+  return c ? sdmsg(c, "sharedInstance") : null;
 }
 function sceneFor(sm, bid, sceneID) {
-  try { const s = sm.sceneWithIdentifier_(sceneID); if (s) return s; } catch (e) {}
-  try {
-    const all = listOf(sm.scenes());
-    for (let i = 0; i < all.length; i++) {
-      let id = "";
-      try { id = String(all[i].identifier()); } catch (e) { continue; }
-      if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return all[i];
-    }
-  } catch (e) {}
+  const s0 = sdmsg(sm, "sceneWithIdentifier:", [sceneID]);
+  if (s0) return s0;
+  const all = listOf(sdmsg(sm, "scenes"));
+  for (let i = 0; i < all.length; i++) {
+    const id = String(sdmsg(all[i], "identifier") || "");
+    if (id === sceneID || (bid && id.indexOf(bid) >= 0)) return all[i];
+  }
   return null;
 }
 // Steps of PrivateSceneBridge.makeSceneHandle: the app, its scene, our presenter
@@ -195,12 +211,11 @@ function sceneFor(sm, bid, sceneID) {
 function makeHost(slot, bid) {
   if (!bid) return null;
   try {
-    const appCtlClass = cls("SBApplicationController");
+    const appCtlClass = sdcls("SBApplicationController");
     if (!appCtlClass) { sdlog("SBApplicationController is not here"); return null; }
-    const appCtl = appCtlClass.call("sharedInstance");
+    const appCtl = sdmsg(appCtlClass, "sharedInstance");
     if (!appCtl) { sdlog("SBApplicationController.sharedInstance is null"); return null; }
-    let app = null;
-    try { app = appCtl.applicationWithBundleIdentifier_(bid); } catch (e) { sdlog(slot + ": applicationWithBundleIdentifier: " + e); }
+    const app = sdmsg(appCtl, "applicationWithBundleIdentifier:", [bid]);
     if (!app) { sdlog(slot + ": no SBApplication for " + bid); return null; }
     const sm = sceneManager();
     if (!sm) { sdlog("FBSceneManager is not here"); return null; }
@@ -208,26 +223,22 @@ function makeHost(slot, bid) {
     const scene = sceneFor(sm, bid, sceneID);
     if (!scene) {
       let ids = "";
-      try { ids = listOf(sm.scenes()).map(function (s) { return String(s.identifier()); }).join(","); } catch (e) { ids = "?"; }
-      // a scene of the app itself (not ours): its identifier does not hold our host's name
-      let own = "";
-      try { own = String(sm.sceneWithIdentifier_(bid)); } catch (e) { own = "?"; }
-      sdlog(slot + ": no FBScene for " + bid + " (open the app once) [scenes: " + ids + "; by id: " + own + "]");
+      try { ids = listOf(sdmsg(sm, "scenes")).map(function (s) { return String(sdmsg(s, "identifier")); }).join(","); } catch (e) { ids = "?"; }
+      sdlog(slot + ": no FBScene for " + bid + " (open the app once) [scenes: " + ids + "]");
       return null;
     }
-    let pm = null;
-    try { pm = scene.uiPresentationManager(); } catch (e) {}
+    const pm = sdmsg(scene, "uiPresentationManager");
     if (!pm) { sdlog(slot + ": no uiPresentationManager"); return null; }
-    const presenter = pm.createPresenterWithIdentifier_(sceneID);
+    const presenter = sdmsg(pm, "createPresenterWithIdentifier:", [sceneID]);
     if (!presenter) { sdlog(slot + ": no presenter for " + bid); return null; }
-    try { presenter.activate(); } catch (e) {}
-    const view = presenter.presentationView();
+    sdmsg(presenter, "activate");
+    const view = sdmsg(presenter, "presentationView");
     if (!view) {
-      try { presenter.invalidate(); } catch (e) {}
+      sdmsg(presenter, "invalidate");
       sdlog(slot + ": no presentation view for " + bid);
       return null;
     }
-    try { view.setClipsToBounds_(true); } catch (e) {}
+    sdmsg(view, "setClipsToBounds:", [true]);
     return { view: view, presenter: presenter, fallback: false };
   } catch (e) { sdlog(slot + ": host " + bid + ": " + e); return null; }
 }
@@ -236,10 +247,10 @@ function teardownHost(slot) {
   hosts[slot] = null;
   if (!h) return;
   if (h.presenter) {
-    try { h.presenter.deactivate(); } catch (e) {}
-    try { h.presenter.invalidate(); } catch (e) {}
+    sdmsg(h.presenter, "deactivate");
+    sdmsg(h.presenter, "invalidate");
   }
-  try { h.view.removeFromSuperview(); } catch (e) {}
+  sdmsg(h.view, "removeFromSuperview");
 }
 
 // ------------------------------------------------------------------ views

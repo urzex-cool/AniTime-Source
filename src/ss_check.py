@@ -50,7 +50,7 @@ function viewClass() {
   SV.prototype.setFrame_ = function (f) { this.frame = f.slice(); return this; };
   SV.prototype.setTag_ = function (t) { this.tag = t; WINDOWS.push(this); return this; };
   SV.prototype.tag = function () { return this.tag; };
-  // a jinsb proxy answers the selector directly (obj.setHidden_(true)) and .call("setHidden:", ...)
+// a jinsb proxy answers the selector directly (obj.setHidden_(true)) and .call("setHidden:", ...)
   SV.prototype.call = function (sel) { const f = this[sel]; return typeof f === "function" ? f.apply(this, [].slice.call(arguments, 1)) : null; };
   SV.prototype.setHidden_ = function (h) { this.hidden = !!h; return this; };
   SV.prototype.setBackgroundColor_ = function (c) { this.bg = c; return this; };
