@@ -153,29 +153,52 @@ TESTS = r"""
 const FAILS = [];
 function ok(cond, what) { if (!cond) FAILS.push(what); }
 function eq(actual, want, what) { if (JSON.stringify(actual) !== JSON.stringify(want)) problems.push(what + ": expected " + JSON.stringify(want) + ", got " + JSON.stringify(actual)); }
-function root() { for (const w of WINDOWS) if (w.tag === 1397780001 && !w.hidden) return w; return null; }
+function winByTag(tag) { for (const w of WINDOWS) if (w.tag === tag && !w.hidden) return w; return null; }
+function root() { return winByTag(1397780001); }
+function toggleWin() { return winByTag(1397780008); }
 function part(tag) { const r = root(); return r ? r.find(tag) : null; }
 function counts() { return "W " + WINDOWS.length + " roots " + WINDOWS.filter((w) => w.tag === 1397780001).length + " hidden " + WINDOWS.filter((w) => w.tag === 1397780001 && w.hidden).length + " tags " + WINDOWS.map((w) => w.tag).join(","); }
 function mkTouch(phase, x, y, id) { return { phase: () => phase, locationInWindow: () => [x, y], hash: () => id || 7 }; }
-function send(phases) {
+function sendTo(win, phases) {
   const h = HOOKS["UIWindow sendEvent:"];
   if (!h) { problems.push("UIWindow sendEvent: hook missing"); return; }
-  const r = root();
   for (const p of phases) {
     const ev = { allTouches: () => ({ allObjects: () => [mkTouch(p[0], p[1], p[2], 7)] }) };
-    h(r, () => {}, ev);
+    h(win, () => {}, ev);
   }
 }
+function send(phases) { sendTo(root(), phases); }
 function setPrefs(patch) { for (const k of Object.keys(patch)) PREFS[k] = patch[k]; if (PREFS_FN) PREFS_FN(); drainAfter(); }
 function tap(x, y) { send([[0, x, y], [3, x, y]]); drainAfter(); }
+function tapToggle() { const w = toggleWin(); if (!w) { problems.push("no Duo pill to tap"); return; } sendTo(w, [[0, 26, 17], [3, 26, 17]]); drainAfter(); }
 
 ok(!!SWITCH_FN, "onSwitch was not registered");
 ok(!!PREFS_FN, "onPrefs was not registered");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
 
+// the switch on shows only the floating Duo pill (52x34, window level 2); the split waits for a tap
+const pill0 = toggleWin();
+eq(pill0 ? pill0.frame.slice(2) : null, [52, 34], "the Duo pill size");
+eq(pill0 ? pill0.level : -1, 2, "the Duo pill window level");
+eq(pill0 ? pill0.labels().join(" ").indexOf("Duo") >= 0 : false, true, "the Duo pill says Duo");
+eq(!!root(), false, "the switch on alone does not open the split window");
+
+// drag the pill to the left: it snaps to the left edge and remembers the place, then back to the right
+if (pill0) { sendTo(pill0, [[0, 26, 17], [1, -200, 60], [3, -200, 60]]); drainAfter(); }
+const pillL = toggleWin();
+eq(pillL ? pillL.frame[0] : -1, 6, "the pill snaps to the left edge");
+const savedPill = DEFAULTS["com.jinsb.splitscreen.toggle.v1"];
+eq(savedPill ? savedPill.x : -1, 6, "the pill position is saved");
+if (pillL) { sendTo(pillL, [[0, 26, 17], [1, 400, -20], [3, 400, -20]]); drainAfter(); }
+const pillR = toggleWin();
+eq(pillR ? pillR.frame[0] : -1, 393 - 52 - 6, "the pill snaps to the right edge");
+
+// a tap on the pill opens the split window
+tapToggle();
 let r = root();
 ok(!!r, "the split window was not created (" + counts() + " log " + SD_LOG.slice(-8).join(" | ") + ")");
 eq(r ? r.frame : null, [0, 0, 393, 852], "window frame");
+eq(r ? r.level : -1, 1, "the split window level is 1");
 const top = part(1397780002), bottom = part(1397780003), div = part(1397780004);
 ok(!!top && !!bottom && !!div, "panes / divider missing (" + counts() + ")");
 // H 852 - 54 - 34 - 20 = 744; 50/50 -> 372 each
@@ -201,6 +224,17 @@ eq(div ? div.frame[1] : null, 54 + tf, "divider follows the drag");
 const mid = 54 + tf + 10;
 tap(196, mid); tap(196, mid);
 eq(top ? top.frame[3] : -1, 372, "double tap resets to 50/50 (" + counts() + " log " + SD_LOG.slice(-6).join(" | ") + ")");
+
+// the X button in the top-left corner hides the split window; the Duo pill stays and brings it back
+const xb = part(1397780009);
+ok(!!xb, "the X close button is in the split window");
+if (xb) {
+  tap(xb.frame[0] + 18, xb.frame[1] + 18);
+  eq(!!root(), false, "the X button hides the split window");
+  eq(!!toggleWin(), true, "the Duo pill stays after the split is hidden");
+  tapToggle();
+  eq(!!root(), true, "the pill brings the split window back");
+}
 
 // hold 0.5 s on the divider: the menu
 send([[0, 196, 436]]);
@@ -251,13 +285,17 @@ send([[0, 196, div2y + 10]]); drainAfter();
 ok(WINDOWS.some((w) => !w.hidden && (w.texts || []).indexOf("Replace bottom") >= 0), "menu opens on hold with Replace bottom");
 send([[3, 196, div2y + 10]]); drainAfter();
 
-// switch off: the split window goes away; on: a fresh window, the apps hosted again
+// switch off: both windows go away; on: only the pill again, and a tap of the pill brings the split back
 if (SWITCH_FN) SWITCH_FN(false);
 drainAfter();
 ok(!root(), "the split window should be hidden when the switch is off");
-ok(PRESENTERS.every((p) => p.dead), "the presenters are torn down when the switch is off");
+eq(!!toggleWin(), false, "the Duo pill is hidden when the switch is off");
+eq(PRESENTERS.every((p) => p.dead), true, "the presenters are torn down when the switch is off");
 if (SWITCH_FN) { SWITCH_FN(true); drainAfter(); }
-ok(!!root(), "the split window comes back when the switch is on");
+eq(!!root(), false, "after the switch on only the Duo pill is shown");
+eq(!!toggleWin(), true, "the Duo pill comes back when the switch is on");
+tapToggle();
+eq(!!root(), true, "the split window comes back when the pill is tapped");
 
 process.stdout.write(JSON.stringify({ problems: problems, lines: LOGS }) + "\n");
 """
@@ -320,7 +358,7 @@ def main():
         else:
             res = json.loads(r.stdout.strip().splitlines()[-1])
             problems = res.get("problems") or []
-            check(len(problems) == 0, "dry run: panes, divider, drag, double tap, menu, collapse, session, fallback, switch" + (" (" + " | ".join(problems) + ")" if problems else ""))
+            check(len(problems) == 0, "dry run: Duo pill, drag and snap, panes, divider, drag, double tap, X close, menu, collapse, session, fallback, switch" + (" (" + " | ".join(problems) + ")" if problems else ""))
             check(any("SplitScreen Duo loaded" in l for l in res.get("lines", [])), "dry run: the start line was logged")
 
     print("ss_check: " + ("FAILED (%d)" % bad if bad else "all fine"))

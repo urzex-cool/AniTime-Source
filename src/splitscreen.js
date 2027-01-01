@@ -1,9 +1,15 @@
 // ======================================================================
-// SplitScreen Duo for jinsb (iOS 27.0 - 27.2.x) - the easy-control version,
-// as close to the concept as it gets (two rounded windows + a thin divider).
+// SplitScreen Duo for jinsb (iOS 27.0 - 27.2.x) - the easy-control version:
+// a floating Duo pill shows and hides the split, the split itself is two
+// rounded windows with a thin divider between them.
 //
-// How to use it, as simply as possible:
+// How to use it:
+//   - Switch the tweak on: only a small floating "Duo" pill appears (52x34,
+//     a window of its own at level 2). Drag it anywhere; it snaps to the
+//     left or the right edge and remembers where it was.
+//   - Tap the pill: the split screen shows. Tap it again: the split hides.
 //   - Tap an empty window or the "+" button in the corner of a window -> pick an app at once.
+//   - The "X" button in the top-left corner of the split hides it (the pill stays).
 //   - Drag the bar between the windows -> change the size (magnetic snap to 30/50/70).
 //   - Double tap the bar -> back to 50 / 50.
 //   - Tap "<->" on the right of the bar -> swap the two windows at once.
@@ -17,7 +23,10 @@ const SD_DIVIDER_TAG = 1397780004;
 const SD_GRABBER_TAG = 1397780005;
 const SD_RESTORE_TAG = 1397780006;
 const SD_PICKER_TAG = 1397780007;
+const SD_TOGGLE_TAG = 1397780008;
+const SD_CLOSE_TAG = 1397780009;
 const SD_DEFAULTS_KEY = "com.jinsb.splitscreen.session.v1";
+const SD_TOGGLE_KEY = "com.jinsb.splitscreen.toggle.v1";
 
 const SD_MIN = 0.22;
 const SD_MAX = 0.78;
@@ -25,6 +34,10 @@ const SD_SNAP_TOL = 0.045;
 const SD_DIVIDER_H = 22;
 const SD_ROW_H = 48;
 const SD_PICKER_MAX = 300;
+const SD_TOGGLE_W = 52;
+const SD_TOGGLE_H = 34;
+const SD_CLOSE_SIZE = 36;
+const SD_TOUCH_LOG_MAX = 30;
 
 const SD_DEFAULT_TOP = "com.apple.MobileSMS";
 const SD_DEFAULT_BOTTOM = "ph.telegra.Telegraph";
@@ -98,11 +111,30 @@ function sdmk(clsName, frame) {
 function sdwhite(w, a) { return sdmsg(sdcls("UIColor"), "colorWithWhite:alpha:", [w, a]); }
 function sdfont(size) { return sdmsg(sdcls("UIFont"), "systemFontOfSize:", [size]); }
 
+// The tag of a view or a window: a jinsb proxy answers obj.tag() and .call("tag"), the stand-in
+// of the checks has it as a plain number.
+function tagOf(w) {
+  if (!w) return 0;
+  try {
+    const d = w.tag;
+    if (typeof d === "number") return d;
+    if (typeof d === "function") return Number(d.call(w)) || 0;
+  } catch (e) { sdlog("tagOf: " + e); }
+  try {
+    const m = sdmsg(w, "tag");
+    if (typeof m === "number" || (typeof m === "string" && m !== "")) return Number(m) || 0;
+  } catch (e) { sdlog("tagOf msg: " + e); }
+  return 0;
+}
+
 let enabled = false;
 let switchSeen = false;
 let rootWin = null, container = null, topPane = null, bottomPane = null;
 let divider = null, swapBtn = null, topPickBtn = null, bottomPickBtn = null;
-let restoreBtn = null, restoreLabel = null;
+let restoreBtn = null, restoreLabel = null, closeBtn = null;
+let toggleWin = null, togglePill = null;
+let toggleFrame = [0, 0, SD_TOGGLE_W, SD_TOGGLE_H];
+let splitShown = false;
 let menuPanel = null, menuItems = [];
 let picker = null;
 
@@ -116,6 +148,7 @@ let restoreRect = [0, 0, 0, 0];
 let swapRect = [0, 0, 0, 0];
 let topPickRect = [0, 0, 0, 0];
 let bottomPickRect = [0, 0, 0, 0];
+let closeRect = [0, 0, 0, 0];
 
 let touch = null;
 let dragQueued = false;
@@ -123,6 +156,7 @@ let pendingRatio = null;
 let lastTapAt = 0;
 let prefSnap = null;
 let hooksInstalled = false;
+let touchLogs = 0;
 
 function sdlog(s) { log("[SplitScreen] " + s); }
 function sdnum(v, d) { const n = Number(v); return isFinite(n) ? n : d; }
@@ -230,6 +264,115 @@ function restoreSession() {
   const r = Number(s.ratio);
   if (isFinite(r)) ratio = sdclamp(r, SD_MIN, SD_MAX);
   collapsed = (s.collapsed === "top" || s.collapsed === "bottom") ? s.collapsed : "";
+}
+
+// ------------------------------------------------------------------ the Duo pill
+
+function defaultToggleFrame(L) {
+  return [L.W - SD_TOGGLE_W - 6, Math.round(L.H / 2 - SD_TOGGLE_H / 2), SD_TOGGLE_W, SD_TOGGLE_H];
+}
+function loadToggleFrame(L) {
+  const d = defaults();
+  if (!d) return null;
+  try {
+    const o = d.objectForKey_(SD_TOGGLE_KEY);
+    if (o && typeof o === "object" && !Array.isArray(o)) {
+      const x = Number(o.x), y = Number(o.y);
+      if (isFinite(x) && isFinite(y)) {
+        return [sdclamp(x, 0, Math.max(0, L.W - SD_TOGGLE_W)), sdclamp(y, 0, Math.max(0, L.H - SD_TOGGLE_H)), SD_TOGGLE_W, SD_TOGGLE_H];
+      }
+    }
+  } catch (e) { sdlog("loadToggleFrame: " + e); }
+  return null;
+}
+function saveToggleFrame() {
+  const d = defaults();
+  if (!d) return;
+  try {
+    d.setObject_forKey_({ x: toggleFrame[0], y: toggleFrame[1] }, SD_TOGGLE_KEY);
+  } catch (e) { sdlog("saveToggleFrame: " + e); }
+}
+
+function makeToggleWindow() {
+  const winCls = sdcls("UIWindow");
+  const ws = activeWindowScene();
+  if (ws && winCls) {
+    try {
+      const w = winCls.alloc().initWithWindowScene_(ws);
+      if (w) { sdmsg(w, "setFrame:", [toggleFrame]); return w; }
+    } catch (e) { sdlog("toggle windowScene: " + e); }
+  }
+  return sdmk("UIWindow", toggleFrame);
+}
+
+function createToggle() {
+  destroyToggle();
+  const L = metrics();
+  toggleFrame = loadToggleFrame(L) || defaultToggleFrame(L);
+  try {
+    toggleWin = makeToggleWindow();
+    if (!toggleWin) { sdlog("toggle: no window"); return; }
+    sdmsg(toggleWin, "setTag:", [SD_TOGGLE_TAG]);
+    sdmsg(toggleWin, "setWindowLevel:", [2]);
+    sdmsg(toggleWin, "setBackgroundColor:", [sdwhite(0.0, 0.0)]);
+    togglePill = sdmk("UIView", [0, 0, SD_TOGGLE_W, SD_TOGGLE_H]);
+    sdmsg(togglePill, "setBackgroundColor:", [sdwhite(0.12, 0.72)]);
+    sdmsg(sdmsg(togglePill, "layer"), "setCornerRadius:", [SD_TOGGLE_H / 2]);
+    sdmsg(togglePill, "setClipsToBounds:", [true]);
+    sdmsg(togglePill, "setUserInteractionEnabled:", [true]);
+    sdmsg(togglePill, "addSubview:", [makeLabel([0, 0, SD_TOGGLE_W, SD_TOGGLE_H], "Duo", 13, 0.96, 1, 1)]);
+    sdmsg(toggleWin, "addSubview:", [togglePill]);
+    sdmsg(toggleWin, "setHidden:", [false]);
+    sdlog("toggle pill at " + Math.round(toggleFrame[0]) + "," + Math.round(toggleFrame[1]));
+  } catch (e) { sdlog("createToggle: " + e); }
+}
+
+function destroyToggle() {
+  if (toggleWin) {
+    sdmsg(toggleWin, "setHidden:", [true]);
+    sdmsg(toggleWin, "removeFromSuperview");
+  }
+  toggleWin = null; togglePill = null;
+}
+
+function moveToggle(x, y) {
+  const L = metrics();
+  toggleFrame = [
+    sdclamp(x, 0, Math.max(0, L.W - SD_TOGGLE_W)),
+    sdclamp(y, 0, Math.max(0, L.H - SD_TOGGLE_H)),
+    SD_TOGGLE_W, SD_TOGGLE_H
+  ];
+  if (toggleWin) sdmsg(toggleWin, "setFrame:", [toggleFrame]);
+}
+
+function snapToggle() {
+  const L = metrics();
+  const mid = toggleFrame[0] + SD_TOGGLE_W / 2;
+  const x = mid < L.W / 2 ? 6 : Math.max(6, L.W - SD_TOGGLE_W - 6);
+  const y = sdclamp(toggleFrame[1], 6, Math.max(6, L.H - SD_TOGGLE_H - 6));
+  toggleFrame = [x, y, SD_TOGGLE_W, SD_TOGGLE_H];
+  if (toggleWin) sdmsg(toggleWin, "setFrame:", [toggleFrame]);
+  saveToggleFrame();
+}
+
+function showSplit() {
+  if (!enabled) return;
+  if (!rootWin) build();
+  if (!rootWin) return;
+  sdmsg(rootWin, "setHidden:", [false]);
+  splitShown = true;
+  sdlog("split shown");
+}
+function hideSplit() {
+  closePicker();
+  closeMenu();
+  if (rootWin) sdmsg(rootWin, "setHidden:", [true]);
+  splitShown = false;
+  sdlog("split hidden");
+}
+function toggleSplit() {
+  if (splitShown) hideSplit();
+  else showSplit();
 }
 
 // ------------------------------------------------------------------ windowScene & FBScene
@@ -398,11 +541,14 @@ function mountSlot(slot) {
 
 function hideEarlierRuns() {
   let wins = [];
-  try { wins = views("UIWindow") || []; } catch (e) { return; }
+  try { wins = views("UIWindow") || []; } catch (e) { sdlog("views: " + e); return; }
   for (let i = 0; i < wins.length; i++) {
     const w = wins[i];
-    if (sameObject(w, rootWin)) continue;
-    try { if (Number(w.tag()) === SD_WINDOW_TAG) w.setHidden_(true); } catch (e) {}
+    if (sameObject(w, rootWin) || sameObject(w, toggleWin)) continue;
+    const tg = tagOf(w);
+    if (tg === SD_WINDOW_TAG || tg === SD_TOGGLE_TAG) {
+      try { sdmsg(w, "setHidden:", [true]); } catch (e) { sdlog("hide earlier: " + e); }
+    }
   }
 }
 
@@ -416,7 +562,7 @@ function makeRootWindow(L) {
         sdmsg(w, "setFrame:", [[0, 0, L.W, L.H]]);
         return w;
       }
-    } catch (e) {}
+    } catch (e) { sdlog("root windowScene: " + e); }
   }
   return sdmk("UIWindow", [0, 0, L.W, L.H]);
 }
@@ -428,7 +574,7 @@ function build() {
     rootWin = makeRootWindow(L);
     if (!rootWin) return;
     sdmsg(rootWin, "setTag:", [SD_WINDOW_TAG]);
-    sdmsg(rootWin, "setWindowLevel:", [1000]);
+    sdmsg(rootWin, "setWindowLevel:", [1]);
     sdmsg(rootWin, "setBackgroundColor:", [sdwhite(0.0, 0.92)]);
     container = sdmk("UIView", [0, 0, L.W, L.H]);
     sdmsg(rootWin, "addSubview:", [container]);
@@ -469,8 +615,18 @@ function build() {
     sdmsg(restoreBtn, "addSubview:", [restoreLabel]);
     sdmsg(container, "addSubview:", [restoreBtn]);
 
+    // The "X" button in the top-left corner: hides the split, the Duo pill stays.
+    closeBtn = sdmk("UIView", [0, 0, SD_CLOSE_SIZE, SD_CLOSE_SIZE]);
+    sdmsg(closeBtn, "setTag:", [SD_CLOSE_TAG]);
+    sdmsg(closeBtn, "setBackgroundColor:", [sdwhite(0.16, 0.86)]);
+    sdmsg(sdmsg(closeBtn, "layer"), "setCornerRadius:", [SD_CLOSE_SIZE / 2]);
+    sdmsg(closeBtn, "setClipsToBounds:", [true]);
+    sdmsg(closeBtn, "setUserInteractionEnabled:", [true]);
+    sdmsg(closeBtn, "addSubview:", [makeLabel([0, 0, SD_CLOSE_SIZE, SD_CLOSE_SIZE], "X", 15, 0.96, 1, 1)]);
+    sdmsg(container, "addSubview:", [closeBtn]);
+
     sdmsg(rootWin, "setHidden:", [false]);
-    sdmsg(rootWin, "makeKeyAndVisible");
+    splitShown = true;
     mountSlot("top");
     mountSlot("bottom");
     applyLayout();
@@ -489,7 +645,9 @@ function destroyWindow() {
   }
   rootWin = null; container = null; topPane = null; bottomPane = null;
   divider = null; swapBtn = null; topPickBtn = null; bottomPickBtn = null;
-  restoreBtn = null; restoreLabel = null;
+  restoreBtn = null; restoreLabel = null; closeBtn = null;
+  closeRect = [0, 0, 0, 0];
+  splitShown = false;
 }
 
 function applyLayout() {
@@ -520,6 +678,7 @@ function applyLayout() {
   swapRect = [L.W - 50, df[1] + Math.round((L.gap - 26) / 2), 34, 26];
   topPickRect = [L.W - 50, tf[1] + 10, 32, 26];
   bottomPickRect = [L.W - 50, bf[1] + 10, 32, 26];
+  closeRect = [12, L.topInset + 8, SD_CLOSE_SIZE, SD_CLOSE_SIZE];
 
   sdmsg(topPane, "setFrame:", [tf]);
   sdmsg(topPane, "setHidden:", [topCollapsed]);
@@ -530,6 +689,7 @@ function applyLayout() {
   if (topPickBtn) { sdmsg(topPickBtn, "setFrame:", [topPickRect]); sdmsg(topPickBtn, "setHidden:", [topCollapsed]); }
   if (bottomPickBtn) { sdmsg(bottomPickBtn, "setFrame:", [bottomPickRect]); sdmsg(bottomPickBtn, "setHidden:", [bottomCollapsed]); }
   if (restoreBtn) { sdmsg(restoreBtn, "setFrame:", [restoreRect]); sdmsg(restoreBtn, "setHidden:", [!anyCollapsed]); }
+  if (closeBtn) sdmsg(closeBtn, "setFrame:", [closeRect]);
 
   if (hosts.top) sdmsg(hosts.top.view, "setFrame:", [[0, 0, tf[2], tf[3]]]);
   if (hosts.bottom) sdmsg(hosts.bottom.view, "setFrame:", [[0, 0, bf[2], bf[3]]]);
@@ -691,14 +851,24 @@ function longPressWatch() {
     openMenu();
   });
 }
-function onTouchBegan(tid, x, y) {
+function onTouchBegan(tag, tid, x, y) {
   if (touch) return;
+  if (tag === SD_TOGGLE_TAG) {
+    // Screen coordinates of the finger: the window origin plus the location inside the window.
+    touch = {
+      kind: "toggle", id: tid, x: x, y: y,
+      sx: toggleFrame[0] + x, sy: toggleFrame[1] + y,
+      fx: toggleFrame[0], fy: toggleFrame[1], moved: false
+    };
+    return;
+  }
   if (picker) { touch = { kind: "picker", id: tid, x: x, y: y, y0: y, scroll0: picker.scroll, moved: false }; return; }
   if (menuPanel) {
     const it = menuItemAt(x, y);
     if (it) { touch = { kind: "menu", id: tid, x: x, y: y, item: it.id }; return; }
     closeMenu(); touch = { kind: "none", id: tid, x: x, y: y }; return;
   }
+  if (inRect(x, y, closeRect)) { touch = { kind: "close", id: tid, x: x, y: y }; return; }
   if (collapsed && inRect(x, y, restoreRect)) { touch = { kind: "restore", id: tid, x: x, y: y }; return; }
   if (!collapsed && inRect(x, y, swapRect)) { touch = { kind: "swap", id: tid, x: x, y: y }; return; }
   if (collapsed !== "top" && inRect(x, y, topPickRect)) { touch = { kind: "pickTop", id: tid, x: x, y: y }; return; }
@@ -717,8 +887,15 @@ function onTouchBegan(tid, x, y) {
   }
   touch = { kind: "none", id: tid, x: x, y: y };
 }
-function onTouchMoved(x, y) {
+function onTouchMoved(tag, x, y) {
   if (!touch) return;
+  if (touch.kind === "toggle") {
+    const cx = toggleFrame[0] + x, cy = toggleFrame[1] + y;
+    const nx = touch.fx + (cx - touch.sx), ny = touch.fy + (cy - touch.sy);
+    if (Math.abs(nx - touch.fx) >= 4 || Math.abs(ny - touch.fy) >= 4) touch.moved = true;
+    if (touch.moved) moveToggle(nx, ny);
+    return;
+  }
   if (touch.kind === "picker" && picker) {
     const dy = y - touch.y0;
     if (Math.abs(dy) > 6) touch.moved = true;
@@ -735,9 +912,14 @@ function onTouchMoved(x, y) {
     }
   }
 }
-function onTouchEnded(x, y) {
+function onTouchEnded(tag, x, y) {
   const t = touch; touch = null;
   if (!t) return;
+  if (t.kind === "toggle") {
+    if (!t.moved) { toggleSplit(); return; }
+    snapToggle();
+    return;
+  }
   const tap = Math.abs(x - t.x) < 16 && Math.abs(y - t.y) < 16;
 
   if (t.kind === "picker") {
@@ -759,6 +941,7 @@ function onTouchEnded(x, y) {
     if (it && it.id === t.item) { closeMenu(); doMenuAction(it.id); }
     return;
   }
+  if (t.kind === "close" && tap) { hideSplit(); return; }
   if (t.kind === "restore" && tap) { collapsed = ""; applyLayout(); return; }
   if (t.kind === "swap" && tap) { swapSlots(); return; }
   if (t.kind === "pickTop" && tap) { openPicker("top"); return; }
@@ -778,21 +961,28 @@ function onTouchEnded(x, y) {
 }
 
 function handleEvent(self, event) {
-  if (!enabled || !rootWin) return;
-  if (self && self.isEqual_ && !sameObject(self, rootWin)) return;
+  if (!enabled) return;
+  // Only our two windows: the Duo pill (SD_TOGGLE_TAG) and the split screen (SD_WINDOW_TAG).
+  const tag = tagOf(self);
+  if (tag !== SD_TOGGLE_TAG && tag !== SD_WINDOW_TAG) return;
   let list = [];
-  try { list = listOf(event.allTouches()); } catch (e) { return; }
+  try { list = listOf(event.allTouches()); } catch (e) { sdlog("allTouches: " + e); return; }
   for (let i = 0; i < list.length; i++) {
     const t = list[i];
     let phase = -1, p = null;
-    try { phase = Number(t.phase()); p = t.locationInWindow(); } catch (e) { continue; }
+    try { phase = Number(t.phase()); } catch (e) { sdlog("touch phase: " + e); continue; }
+    try { p = t.locationInWindow(); } catch (e) { sdlog("touch location: " + e); continue; }
     if (!p || p.length < 2) continue;
     const x = sdnum(p[0], 0), y = sdnum(p[1], 0), tid = touchIdOf(t);
-    if (phase === 0) { onTouchBegan(tid, x, y); continue; }
+    if (touchLogs < SD_TOUCH_LOG_MAX) {
+      touchLogs++;
+      sdlog("touch " + Math.round(x) + "," + Math.round(y) + " phase=" + phase + " tag=" + tag);
+    }
+    if (phase === 0) { onTouchBegan(tag, tid, x, y); continue; }
     if (!touch || (tid && touch.id && tid !== touch.id)) continue;
-    if (phase === 1 || phase === 2) onTouchMoved(x, y);
+    if (phase === 1 || phase === 2) onTouchMoved(tag, x, y);
     else if (phase === 4) touch = null;
-    else if (phase === 3) onTouchEnded(x, y);
+    else if (phase === 3) onTouchEnded(tag, x, y);
   }
 }
 
@@ -801,9 +991,9 @@ function installHooks() {
   hooksInstalled = true;
   try {
     hook("UIWindow", "sendEvent:", function (self, orig, event) {
-      orig(event);
-      if (!enabled || !rootWin) return;
-      try { handleEvent(self, event); } catch (e) {}
+      try { orig(event); } catch (e) { sdlog("orig sendEvent: " + e); }
+      if (!enabled) return;
+      try { handleEvent(self, event); } catch (e) { sdlog("handleEvent: " + e); }
     });
   } catch (e) { sdlog("sendEvent hook: " + e); }
 }
@@ -816,13 +1006,14 @@ function startSplit() {
   slots.top.bid = prefSnap.topApp; slots.top.name = nameFor(prefSnap.topApp);
   slots.bottom.bid = prefSnap.bottomApp; slots.bottom.name = nameFor(prefSnap.bottomApp);
   restoreSession();
-  after(0.5, function () { if (enabled) build(); });
+  // The switch on shows only the floating Duo pill; the split opens on a tap of the pill.
+  createToggle();
 }
 
 onSwitch(function (on) {
   switchSeen = true;
   enabled = !!on;
-  if (!enabled) { destroyWindow(); touch = null; pendingRatio = null; return; }
+  if (!enabled) { destroyWindow(); destroyToggle(); touch = null; pendingRatio = null; return; }
   startSplit();
 });
 
@@ -836,10 +1027,6 @@ onPrefs(function () {
   if (now.collapse !== old.collapse) collapsed = collapseKey(now.collapse);
   if (now.swap !== old.swap) swapSlots();
   after(0.05, function () { if (enabled) { mountSlot("top"); mountSlot("bottom"); applyLayout(); } });
-});
-
-after(0.8, function () {
-  if (!switchSeen && !enabled) { enabled = true; startSplit(); }
 });
 
 sdlog("SplitScreen Duo loaded: FBSceneManager=" + !!cls("FBSceneManager") +

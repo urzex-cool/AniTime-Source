@@ -1,7 +1,7 @@
 {
   "id": "com.urzex.splitscreen",
   "name": "SplitScreen Duo",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "author": "JinsbSplitScreen · порт для jinsb",
   "section": "Multitasking",
   "description": "Вертикальный сплит-скрин из двух независимых окон для jinsb (iOS 27.0 - 27.2.x), порт пакета JinsbSplitScreen: два приложения по их bundle id, каждое в своём скруглённом окне поверх SpringBoard (SBApplicationController + FBSceneManager + UIScenePresentationManager через мост скрипта, MilkyWay не нужен). Тёмный разделитель с полоской: тяни, чтобы менять размер (22%..78%, магнитная фиксация 30/50/70), двойной тап — 50/50, удержание — меню (поменять местами, заменить верхнее/нижнее, сбросить 50 / 50, свернуть верхнее/нижнее). Выбор приложения из установленных, кнопка возврата свёрнутого окна и сессия, сохранённая в user defaults SpringBoard.",
