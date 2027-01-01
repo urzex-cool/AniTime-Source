@@ -259,6 +259,7 @@ function teardownHost(slot) {
 
 function makePane(tag) {
   const p = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
+  try { p.call("setTag:", [tag]); } catch (e) {}
   try { p.setTag_(tag); } catch (e) {}
   try { p.call("setBackgroundColor:", [sdwhite(0.12, 0.98)]); } catch (e) {}
   try { p.setBackgroundColor_(sdwhite(0.12, 0.98)); } catch (e) {}
@@ -547,6 +548,7 @@ function openPicker(slot) {
   const clipTop = 44, clipH = panelH - clipTop - 8;
   try {
     const dim = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, L.W, L.H]]);
+    dim.call("setTag:", [SD_PICKER_TAG]);
     dim.setTag_(SD_PICKER_TAG);
     dim.call("setBackgroundColor:", [sdwhite(0.0, 0.55)]);
     dim.setUserInteractionEnabled_(true);
