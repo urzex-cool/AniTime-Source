@@ -98,9 +98,14 @@ function sdmk(clsName, frame) {
   if (a === null || a === undefined) { try { a = sdmsg(C, "alloc"); } catch (e) {} }
   if (!a) { sdlog(clsName + " alloc is null"); return null; }
   let o = null;
-  try { if (typeof a.initWithFrame_ === "function") { o = a.initWithFrame_(frame); } } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
-  if (!o) { try { o = sdmsg(a, "initWithFrame:", [frame]); } catch (e) {} }
-  if (!o) sdlog(clsName + " initWithFrame: is null");
+  let w = null;
+  try { w = sdmsg(a, "initWithFrame:", [frame]); } catch (e) { sdlog(clsName + " initWithFrame: " + e); }
+  const okw = w && (typeof w === "object" || typeof w === "function");
+  if (okw) o = w;
+  if (!o) {
+    try { if (typeof a.initWithFrame_ === "function") { o = a.initWithFrame_(frame); } } catch (e) { sdlog(clsName + " initWithFrame_: " + e); }
+  }
+  if (!o) sdlog(clsName + " initWithFrame: is null (sdmsg gave " + (w === null ? "null" : typeof w) + ")");
   return o;
 }
 function sdalloc(x) { return x ? sdmsg(x, "alloc") : null; }
