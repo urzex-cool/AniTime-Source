@@ -73,11 +73,15 @@ function sdmsg(obj, sel, args) {
   if (!obj) return null;
   const a = args || [];
   try {
-    if (sel.slice(-1) !== ":") { const m = obj[sel]; if (typeof m === "function") return m.apply(obj, []); }
-    const c = obj.call;
-    if (typeof c === "function") { const r = c.apply(obj, [sel].concat(a)); return r; }
+    const m = obj[sel]; if (typeof m === "function") return m.apply(obj, a);
   } catch (e) {}
-  try { const m = obj[sel]; if (typeof m === "function") return m.apply(obj, a); } catch (e) {}
+  try {
+    const c = obj.call;
+    if (typeof c === "function") return c.apply(obj, [sel].concat(a));
+  } catch (e) {}
+  try {
+    const f = obj[sel + "_"]; if (typeof f === "function") return f.apply(obj, a);
+  } catch (e) {}
   return null;
 }
 function sdcls(name) { try { const c = cls(name); return c || null; } catch (e) { return null; } }
@@ -260,8 +264,7 @@ function teardownHost(slot) {
 function makePane(tag) {
   const p = sdmsg(sdalloc(sdcls("UIView")), "initWithFrame:", [[0, 0, 10, 10]]);
   try { p.call("setTag:", [tag]); } catch (e) {}
-  try { p.setTag_(tag); } catch (e) {}
-  try { p.call("setBackgroundColor:", [sdwhite(0.12, 0.98)]); } catch (e) {}
+  try { p.setTag_(tag); } catch (e) {}  try { p.call("setBackgroundColor:", [sdwhite(0.12, 0.98)]); } catch (e) {}
   try { p.setBackgroundColor_(sdwhite(0.12, 0.98)); } catch (e) {}
   try { p.layer().setCornerRadius_(28); } catch (e) {}
   try { p.setClipsToBounds_(true); } catch (e) {}
